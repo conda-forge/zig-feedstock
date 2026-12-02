@@ -425,18 +425,6 @@
   ref: "recipe/NOTES.md 1.12"
   status: DEFENSIBLE
 
-- file: non_unix/selfinfo-windows-arm64-ptrcast-aligncast.patch
-  selector: not-unix
-  purpose: "in lib/std/debug/SelfInfo/Windows.zig's getNtdllProc(), adds the missing @alignCast alongside the existing @ptrCast on the pointer returned by si.loadNtdllProc()"
-  symptom: ""
-  tested_by: ""
-  justification: UNRECORDED
-  verify: "ablate on win_64 cross to win-arm64"
-  depends_on: ""
-  cost: ""
-  ref: ""
-  status: UNDEFENDED
-
 - file: non_unix/gccmain-do-global-ctors-guard.patch
   selector: not-unix
   purpose: "in lib/libc/mingw/crt/gccmain.c's __do_global_ctors, reads the __CTOR_LIST__ head at pointer width and bounds the ctor-count scan instead of walking off the end -- third and final link of the atexit chain (NOTES.md 1.12)"

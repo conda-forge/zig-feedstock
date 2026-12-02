@@ -2,13 +2,13 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 13450
+  build_number: 13730
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
-  snapshot: "1345+048b3ec32"
+  snapshot: "1373+7d78b5fb5"
   snapshot_ref: "1192"
   build_ref: "11920"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
@@ -181,7 +181,7 @@ recipe:
 
 source:
   - url: https://ziglang.org/builds/zig-${{ version }}-dev.${{ snapshot }}.tar.xz
-    sha256: fc10d2ec9d55240d39bc0ba6e2be8062429518ce9f3e529b2ac096ac92525e71
+    sha256: debc18c85949ca67ad1c2ef94e9e22ca4c95fe4b2e9e7a1ba4010c755df628d8
     patches:
       # See recipe/NOTES.md 1.1.
       - patches/Lld.zig-macho-lld-support.patch
@@ -245,7 +245,6 @@ source:
           - patches/non_unix/DepTokenizer.zig-rhs-leading-backslash-prereq.patch
           # See recipe/NOTES.md 1.12.
           - patches/non_unix/ucrtbase-export-atexit-alias.patch
-          - patches/non_unix/selfinfo-windows-arm64-ptrcast-aligncast.patch
           # See recipe/NOTES.md 1.12.
           - patches/non_unix/gccmain-do-global-ctors-guard.patch
           - patches/non_unix/Compilation.zig-msvc-no-libcxxabi.patch
@@ -260,32 +259,32 @@ source:
       - if: build_platform == "linux-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 979870e1bcd59d9a4d672d88c00727752b4ea2e552968b7009165ca07bd9f93f
+            sha256: 8bd02751b6c4d77e77cc49936162d5cd6786204fb389b470745e0055295a60af
             target_directory: zig-bootstrap
       - if: build_platform == "linux-aarch64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: af918f989ef398d5f4957c1559ba9ed7f1f31149cee57e728bf06c2a002852ef
+            sha256: 0c5ba688f20b6ce502f783685b8351e73da6a44ef74e7cda29da8f5ae21932c4
             target_directory: zig-bootstrap
       - if: build_platform == "osx-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: e340da7b87154f9cbdcfb6c48329ebfce799493a2c2f87badbc355c5ae17a31e
+            sha256: 903c9254c4e4420f61db1926333c7ff5465b6c56bc3d22f97fdea4f0c051a47a
             target_directory: zig-bootstrap
       - if: build_platform == "osx-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 16fa30d64341c12f9ce46f2380f8a819835f0cd52e5361ecbe0f6006aa5aa779
+            sha256: 3052753710fc7418f23ce82f9ad38b54ee94baedc89359b33c637323a84da180
             target_directory: zig-bootstrap
       - if: build_platform == "win-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: bf5678ab169a58274860a0d9413d6da34d60c3000dc2126d5abedbca04d2e872
+            sha256: b5e52f0f154157d546ff111f9256571d9c206313ce9eaceae0be87d9eeebcf31
             target_directory: zig-bootstrap
       - if: build_platform == "win-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: c1820589387195955d91d536d6ccf3e1f3e067b971dc64f3f759284ae056680f
+            sha256: a583994b8a5b004830c07cf08ab07238440aac08d3bc8e2b83a58fd31d1a3403
             target_directory: zig-bootstrap
 
 build:
