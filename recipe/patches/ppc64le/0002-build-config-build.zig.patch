@@ -1,7 +1,7 @@
 --- a/build.zig
 +++ b/build.zig
-@@ -225,7 +225,18 @@
-     exe.use_new_linker = b.option(bool, "new-linker", "Use the new linker");
+@@ -235,7 +235,18 @@
+     exe.build_id = b.option(std.zig.BuildId, "build-id", "Embed a build ID in the compiler binary");
  
      const use_llvm = b.option(bool, "use-llvm", "Use the llvm backend");
 -    exe.use_llvm = use_llvm;
@@ -20,7 +20,7 @@
  
      if (no_bin) {
          b.getInstallStep().dependOn(&exe.step);
-@@ -390,6 +401,13 @@
+@@ -412,6 +423,13 @@
          }
      }
  
@@ -34,7 +34,7 @@
      const semver = try std.SemanticVersion.parse(version);
      exe_options.addOption(std.SemanticVersion, "semver", semver);
  
-@@ -952,6 +970,13 @@
+@@ -994,6 +1012,13 @@
      mod.addIncludePath(.{ .cwd_relative = cfg.lld_include_dir });
      mod.addIncludePath(.{ .cwd_relative = cfg.llvm_include_dir });
      mod.addLibraryPath(.{ .cwd_relative = cfg.llvm_lib_dir });
