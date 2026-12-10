@@ -36,6 +36,31 @@ function build_zig_with_zig() {
   fi
 }
 
+# zig 1708 removed `zig rc`; ship squeek502/resinator as <triplet>-resinator.
+# Bootstrap zig + its OWN std (no --zig-lib); deps vendored in resinator/zig-pkg.
+function build_resinator() {
+  local zig=$1
+  local bin_dir=$2
+  local stage_dir="${SRC_DIR}/resinator-install"
+  local exe_suffix=""
+  is_not_unix && exe_suffix=".exe"
+  # resinator's auto-includes need the mingw (gnu) ABI
+  local rtarget="${ZIG_TRIPLET/-windows-msvc/-windows-gnu}"
+
+  (
+    unset ZIG_LIB_DIR
+    cd "${SRC_DIR}/resinator" &&
+    "${zig}" build \
+      --prefix "${stage_dir}" \
+      -Doptimize=ReleaseSmall \
+      -Dtarget="${rtarget}" \
+      -Dcpu=baseline 2>&1
+  ) || { echo "[build_resinator] FAILED (zig=${zig})" >&2; return 1; }
+
+  mkdir -p "${bin_dir}" || return 1
+  mv "${stage_dir}/bin/resinator${exe_suffix}" "${bin_dir}/${CONDA_TRIPLET}-resinator${exe_suffix}"
+}
+
 # osx has no conda compiler activation: the bootstrap zig is CC/CXX for the
 # zigcpp cmake build, with conda's libc++ headers (ABI match with libLLVM).
 function setup_osx_zig_cc() {

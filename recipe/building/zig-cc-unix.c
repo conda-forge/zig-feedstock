@@ -9,9 +9,9 @@
  *                   zig cc + GCC libstdc++, STEP 10a)
  *   zig-ar       -> zig ar,     thin-archive 'T' modifier stripped
  *   zig-ranlib   -> zig ranlib, passthrough
- *   zig-rc       -> zig rc,     passthrough
+ *   zig-rc       -> resinator,  passthrough (`zig rc` removed upstream at 1708)
  *   zig-lld      -> zig ld.lld / ld64.lld by platform
- *   zig-windres  -> zig rc,     -o/-o<x> rewritten to -fo/-fo<x>
+ *   zig-windres  -> resinator,  -o/-o<x> rewritten to -fo/-fo<x>
  *   zig-asm      -> zig cc -target <t> -mcpu=baseline [-isysroot <sr>]
  *   zig-force-load-cc  -> alias of zig-cc   (see STEP 10b in run_cc)
  *   zig-force-load-cxx -> alias of zig-cxx  (see STEP 10b in run_cc)
@@ -38,6 +38,8 @@
  *   ZIG_TARGET       - zig target triplet (e.g. x86_64-linux-gnu)
  *   ZIG_TARGET_ARCH  - zig target arch (e.g. "x86_64", "aarch64")
  *   WRAPPER_PREFIX   - installed-name prefix (e.g. "x86_64-conda-linux-gnu-")
+ *   RESINATOR_NAME   - zig_impl's resinator binary (e.g.
+ *                      "x86_64-conda-linux-gnu-resinator"), a sibling of zig
  *
  * Compiled during package build with zig cc.
  */
@@ -55,6 +57,7 @@
 #define ZIG_TARGET "@ZIG_TARGET@"
 #define ZIG_TARGET_ARCH "@ZIG_TARGET_ARCH@"
 #define WRAPPER_PREFIX "@WRAPPER_PREFIX@"
+#define RESINATOR_NAME "@RESINATOR_NAME@"
 
 /* --- small string helpers --- */
 static int starts_with(const char *s, const char *prefix) {
@@ -746,7 +749,7 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
 
 /* ================= simple tool runners ================= */
 
-/* Item 14: trivial exec passthrough.  zig-ranlib.sh:4, zig-rc.sh:4.
+/* Item 14: trivial exec passthrough.  zig-ranlib.sh:4.
  * Also the tail of run_ar / run_lld. */
 static int run_passthrough(const char *zig_bin, const char *prog,
                            const char *subcmd, int argc, char *argv[]) {
@@ -876,19 +879,35 @@ static int run_lld(const char *zig_bin, const char *prog, int argc, char *argv[]
     return run_passthrough(zig_bin, prog, lld, argc, argv);
 }
 
+/* zig 1708 removed `zig rc`; resinator takes the same args without "rc". */
+static int run_rc(const char *rc_bin, const char *prog, int argc, char *argv[]) {
+    const char **new_argv =
+        (const char **)malloc(sizeof(char *) * (size_t)(argc + 1));
+    if (!new_argv) {
+        fprintf(stderr, "ERROR: %s: malloc failed\n", prog);
+        return 1;
+    }
+    int ni = 0, i;
+    new_argv[ni++] = rc_bin;
+    for (i = 1; i < argc; i++)
+        new_argv[ni++] = argv[i];
+    new_argv[ni] = NULL;
+    return exec_zig(rc_bin, (char *const *)new_argv);
+}
+
 /* Item 12 (zig-windres.sh:7-13): rewrite -o <out> to -fo <out> and -o<out>
- * to -fo<out>, then hand off to zig rc.
+ * to -fo<out>, then hand off to resinator.
  *
  * The exact "-o" arm is checked before the "-o*" prefix arm, matching bash's
  * case-order.  A trailing bare "-o" makes bash's `shift 2` fail under
  * `set -e`, exiting non-zero WITHOUT exec'ing; we mirror that with an explicit
  * error rather than silently forwarding a dangling flag.
  *
- * GNU windres's -i is the input FILE; zig rc's -i is an include DIRECTORY.
+ * GNU windres's -i is the input FILE; resinator's -i is an include DIRECTORY.
  * Both spaced and concatenated -i are captured and re-emitted as a
  * positional arg after all options (resinator requires positional input),
- * rather than left as a stray -i that zig rc would misparse. */
-static int run_windres(const char *zig_bin, const char *prog, int argc, char *argv[]) {
+ * rather than left as a stray -i that resinator would misparse. */
+static int run_windres(const char *rc_bin, const char *prog, int argc, char *argv[]) {
     const char **new_argv =
         (const char **)malloc(sizeof(char *) * (size_t)(2 * argc + 2));
     if (!new_argv) {
@@ -896,8 +915,7 @@ static int run_windres(const char *zig_bin, const char *prog, int argc, char *ar
         return 1;
     }
     int ni = 0, i;
-    new_argv[ni++] = zig_bin;
-    new_argv[ni++] = "rc";
+    new_argv[ni++] = rc_bin;
     const char *captured_input = NULL;
     for (i = 1; i < argc; i++) {
         if (str_eq(argv[i], "-o")) {
@@ -937,7 +955,7 @@ static int run_windres(const char *zig_bin, const char *prog, int argc, char *ar
     if (captured_input)
         new_argv[ni++] = captured_input;
     new_argv[ni] = NULL;
-    return exec_zig(zig_bin, (char *const *)new_argv);
+    return exec_zig(rc_bin, (char *const *)new_argv);
 }
 
 /* zig-asm.sh:5-14.  Note this is inventory item 2's DUPLICATED sysroot block:
@@ -1041,9 +1059,9 @@ int main(int argc, char *argv[]) {
     case MODE_CXX:     return run_cc(zig_bin, prog, 1, argc, argv);
     case MODE_AR:      return run_ar(zig_bin, prog, argc, argv);
     case MODE_RANLIB:  return run_passthrough(zig_bin, prog, "ranlib", argc, argv);
-    case MODE_RC:      return run_passthrough(zig_bin, prog, "rc", argc, argv);
+    case MODE_RC:      return run_rc(zig_resolve_sibling(RESINATOR_NAME), prog, argc, argv);
     case MODE_LLD:     return run_lld(zig_bin, prog, argc, argv);
-    case MODE_WINDRES: return run_windres(zig_bin, prog, argc, argv);
+    case MODE_WINDRES: return run_windres(zig_resolve_sibling(RESINATOR_NAME), prog, argc, argv);
     case MODE_ASM:     return run_asm(zig_bin, prog, argc, argv);
     case MODE_FORCE_LOAD_CC:  return run_cc(zig_bin, prog, 0, argc, argv);
     case MODE_FORCE_LOAD_CXX: return run_cc(zig_bin, prog, 1, argc, argv);

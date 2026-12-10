@@ -23,6 +23,7 @@
 #           linux variant, not `linux and ppc64le`) in recipe.yaml -- see
 #           recipe/NOTES.md 1.10 for why -- "linux-ppc64le" here names the
 #           group by its content, not its literal recipe.yaml selector.
+#           "resinator" = applied to the resinator source, not zig-source.
 #
 # symptom:       VERBATIM text copied from a source read for this manifest
 #                (recipe.yaml comment, recipe/NOTES.md, ZIG_RECIPE_LLM_REFERENCE.md,
@@ -449,6 +450,18 @@
   cost: ""
   ref: "ziglang/zig#5312"
   status: PROBE
+
+- file: resinator/0001-build-with-zig-1192-and-aro-a021a459.patch
+  selector: resinator
+  purpose: "ports squeek502/resinator bee07836 to the 1192 bootstrap zig: build.zig.zon aro pin -> a021a459, packed -> bitpack (x13), src/preprocess.zig aro_name moved to aro.Toolchain.Options"
+  symptom: "zig 1708 removed `zig rc`; native win-64/win-arm64 test_windres.py fail (rc=0, no .res)"
+  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 and not xc_unix_w64) or xc_warm64)"
+  justification: OBSERVED-FAILURE
+  verify: "drop when upstream resinator builds unpatched with the bootstrap zig"
+  depends_on: "aro + compressed_mingw_includes sources vendored at resinator/zig-pkg/<zon hash> (recipe.yaml); hashes must match this patch's build.zig.zon"
+  cost: ""
+  ref: ""
+  status: DEFENSIBLE
 
 - file: "recipe/build.sh ppc64le -fplt flag block (NOT A PATCH)"
   selector: linux-ppc64le

@@ -4,7 +4,7 @@
  * Compiled once per tool at install time with different @ZIG_PREFIX_ARGS@:
  *   zig-ar.exe      args = { "ar" }
  *   zig-ranlib.exe  args = { "ranlib" }
- *   zig-rc.exe      args = { "rc" }
+ *   zig-rc.exe      args = { }  (ZIG_BIN_NAME is <triplet>-resinator.exe)
  *   zig-lld.exe     args = { "lld-link" }
  *   zig-asm.exe     args = { "cc", "-target", "<triplet>", "-mcpu=baseline" }
  *
@@ -12,8 +12,9 @@
  * setup from zig-cc-nonunix.c so behavior is identical to those shims.
  *
  * Placeholders replaced at install time:
- *   ZIG_BIN_NAME     - zig binary filename (e.g. x86_64-w64-mingw32-zig.exe)
- *   ZIG_PREFIX_ARGS  - C array initializer fragment of prepended args
+ *   ZIG_BIN_NAME     - binary filename (e.g. x86_64-w64-mingw32-zig.exe)
+ *   ZIG_PREFIX_ARGS  - C array initializer fragment of prepended args, each
+ *                      followed by ", " (may be empty; NULL terminates)
  *
  * Compiled during package build with zig cc (same as zig-cc-nonunix.c).
  */
@@ -29,8 +30,8 @@
 
 #define ZIG_BIN_NAME "@ZIG_BIN_NAME@"
 
-static const char *PREFIX_ARGS[] = { @ZIG_PREFIX_ARGS@ };
-static const size_t PREFIX_ARGS_COUNT = sizeof(PREFIX_ARGS) / sizeof(PREFIX_ARGS[0]);
+static const char *PREFIX_ARGS[] = { @ZIG_PREFIX_ARGS@ NULL };
+static const size_t PREFIX_ARGS_COUNT = sizeof(PREFIX_ARGS) / sizeof(PREFIX_ARGS[0]) - 1;
 
 static int find_zig(char *out, size_t out_size) {
     return zig_find_in_prefixes(out, out_size, ZIG_BIN_NAME) != NULL;

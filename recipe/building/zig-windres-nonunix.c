@@ -1,12 +1,10 @@
 /*
- * non-unix windres wrapper: translates windres-style -o <out> to zig rc's -fo <out>
- * and forwards remaining args to `zig rc`.
- *
- * windres and zig rc both process Windows resource (.rc) files, but differ in
- * output flag naming: windres uses -o, zig rc uses -fo.
+ * non-unix windres wrapper: translates windres-style -o <out> to resinator's
+ * -fo <out> and forwards remaining args to resinator (zig 1708 removed
+ * `zig rc`; zig_impl ships the standalone resinator next to zig).
  *
  * Placeholder replaced at install time:
- *   ZIG_BIN_NAME   - zig binary filename (e.g. x86_64-w64-mingw32-zig.exe)
+ *   ZIG_BIN_NAME   - resinator filename (e.g. x86_64-w64-mingw32-resinator.exe)
  *
  * Compiled during package build with zig cc.
  */
@@ -32,7 +30,7 @@ int main(int argc, char *argv[]) {
     /* Find zig binary */
     char zig_path[MAX_PATH];
     if (!find_zig(zig_path, MAX_PATH)) {
-        fprintf(stderr, "ERROR: zig-windres: zig binary not found (%s)\n", ZIG_BIN_NAME);
+        fprintf(stderr, "ERROR: zig-windres: resinator not found (%s)\n", ZIG_BIN_NAME);
         fprintf(stderr, "  PREFIX=%s\n",
                 getenv("PREFIX") ? getenv("PREFIX") : "(unset)");
         fprintf(stderr, "  CONDA_PREFIX=%s\n",
@@ -40,7 +38,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    /* Allocate new argv: zig_path + "rc" + translated user args + captured
+    /* Allocate new argv: resinator path + translated user args + captured
      * -i input (appended positionally) + NULL sentinel. */
     const char **new_argv = malloc(sizeof(char *) * (argc + 5));
     if (!new_argv) {
@@ -50,10 +48,9 @@ int main(int argc, char *argv[]) {
 
     int ni = 0;
     new_argv[ni++] = zig_path;
-    new_argv[ni++] = "rc";
 
     /* Translate user args: -o <X> -> -fo <X>, -o<X> -> -fo<X>.
-     * -i <file>/-i<file> is GNU windres's input file, but zig rc's -i means
+     * -i <file>/-i<file> is GNU windres's input file, but resinator's -i means
      * include-dir; capture it and re-emit as a positional arg after all
      * options (resinator requires positional input). Rest unchanged. */
     const char *captured_input = NULL;
@@ -100,7 +97,7 @@ int main(int argc, char *argv[]) {
 
     restore_msys2_system32_path();
 
-    /* Execute zig rc */
+    /* Execute resinator */
     int ret = zig_spawn_wait(zig_path, (const char *const *)new_argv);
 
     if (ret == -1) {
