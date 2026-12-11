@@ -1,18 +1,38 @@
 --- a/build.zig
 +++ b/build.zig
-@@ -1636,6 +1636,8 @@
- };
- 
- fn generateLangRef(b: *std.Build) !std.Build.LazyPath {
+@@ -41,6 +41,8 @@
+     const std_docs = b.option(bool, "std-docs", "include standard library autodocs") orelse false;
+     const no_bin = b.option(bool, "no-bin", "skip emitting compiler binary") orelse false;
+     const enable_superhtml = b.option(bool, "enable-superhtml", "Check langref output HTML validity") orelse false;
 +    const doctest_target = b.option([]const u8, "doctest-target",
 +        "Default target for langref doctest compilations (e.g., x86_64-linux-gnu.2.17)");
+ 
+     const doctest_exe = b.addExecutable(.{
+         .name = "doctest",
+@@ -51,8 +53,8 @@
+         }),
+     });
+ 
+-    const langref_file = try generateLangRef(b, doctest_exe, "doc/langref");
+-    const build_docs_file = try generateLangRef(b, doctest_exe, "doc/build");
++    const langref_file = try generateLangRef(b, doctest_exe, "doc/langref", doctest_target);
++    const build_docs_file = try generateLangRef(b, doctest_exe, "doc/build", doctest_target);
+     const install_langref = b.addInstallFileWithDir(langref_file, .prefix, "doc/langref.html");
+     const install_build_docs = b.addInstallFileWithDir(build_docs_file, .prefix, "doc/build.html");
+     const check_langref = superHtmlCheck(b, langref_file);
+@@ -1669,7 +1671,7 @@
+     "LLVMXtensaInfo",
+ };
+ 
+-fn generateLangRef(b: *std.Build, doctest_exe: *std.Build.Step.Compile, doc_dir_path: []const u8) !std.Build.LazyPath {
++fn generateLangRef(b: *std.Build, doctest_exe: *std.Build.Step.Compile, doc_dir_path: []const u8, doctest_target: ?[]const u8) !std.Build.LazyPath {
      const io = b.graph.io;
      const arena = b.graph.arena;
  
-@@ -1680,6 +1682,9 @@
+@@ -1722,6 +1724,9 @@
  
          cmd.addArg("-o");
-         _ = wf.addCopyFile(cmd.addOutputFileArg(out_basename), out_basename);
+         _ = wf.addCopyFile(cmd.addOutputFileArg(out_sub_path), out_sub_path);
 +        if (doctest_target) |dt| {
 +            cmd.addArgs(&.{ "--default-target", dt });
 +        }
@@ -21,7 +41,7 @@
      const docgen_exe = b.addExecutable(.{
 --- a/tools/doctest.zig
 +++ b/tools/doctest.zig
-@@ -26,6 +26,7 @@
+@@ -27,6 +27,7 @@
      \\   --zig zig              Path to the zig compiler
      \\   --zig-lib-dir dir      Override the zig compiler library path
      \\   --cache-root dir       Path to local .zig-cache/
@@ -29,7 +49,7 @@
      \\
  ;
  
-@@ -45,6 +46,7 @@
+@@ -47,6 +48,7 @@
      var opt_zig: ?[]const u8 = null;
      var opt_zig_lib_dir: ?[]const u8 = null;
      var opt_cache_root: ?[]const u8 = null;
@@ -37,24 +57,24 @@
  
      while (args_it.next()) |arg| {
          if (mem.startsWith(u8, arg, "-")) {
-@@ -61,6 +63,8 @@
+@@ -63,6 +65,8 @@
                  opt_zig_lib_dir = args_it.next() orelse fatal("expected parameter after --zig-lib-dir", .{});
              } else if (mem.eql(u8, arg, "--cache-root")) {
                  opt_cache_root = args_it.next() orelse fatal("expected parameter after --cache-root", .{});
 +            } else if (mem.eql(u8, arg, "--default-target")) {
 +                opt_default_target = args_it.next() orelse fatal("expected parameter after --default-target", .{});
              } else {
-                 fatal("unrecognized option: '{s}'", .{arg});
+                 fatal("unrecognized option: {q}", .{arg});
              }
-@@ -108,6 +112,7 @@
-             try Dir.path.relative(arena, cwd_path, environ_map, tmp_dir_path, zig_lib_dir)
-         else
-             null,
-+        opt_default_target,
-         environ_map,
-     );
- 
-@@ -127,6 +132,8 @@
+@@ -119,6 +123,7 @@
+                 try Dir.path.relativeAlloc(arena, cwd_path, environ_map, tmp_dir_path, zig_lib_dir)
+             else
+                 null,
++            opt_default_target,
+             environ_map,
+         );
+     }
+@@ -139,6 +144,8 @@
      input_path: []const u8,
      /// Relative to `tmp_dir_path`.
      opt_zig_lib_dir: ?[]const u8,
@@ -63,7 +83,7 @@
      environ_map: *const process.Environ.Map,
  ) !void {
      const host = std.zig.resolveTargetQueryOrFatal(io, arena, .{});
-@@ -175,6 +182,8 @@
+@@ -186,6 +193,8 @@
              if (code.target_str) |triple| {
                  try build_args.appendSlice(arena, &[_][]const u8{ "-target", triple });
                  try shell_out.print("-target {s} ", .{triple});
@@ -72,7 +92,7 @@
              }
              if (code.use_llvm) |use_llvm| {
                  if (use_llvm) {
-@@ -323,6 +332,24 @@
+@@ -339,6 +348,24 @@
                          try shell_out.writeAll("--test-no-exec");
                      },
                  }

@@ -1,0 +1,151 @@
+diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/build.zig.zon try2-a021a459/build.zig.zon
+--- pristine-resinator/build.zig.zon	2026-09-26 20:12:24.000000000 -0500
++++ try2-a021a459/build.zig.zon	2026-12-10 16:43:22.062109702 -0600
+@@ -4,8 +4,8 @@
+     .fingerprint = 0xf8223bb821ba5ab2,
+     .dependencies = .{
+         .aro = .{
+-            .url = "https://github.com/Vexu/arocc/archive/393207386481be2d6319ddaea5b111d1a09894c2.tar.gz",
+-            .hash = "aro-0.0.0-JSD1QpWCNwAHCON1wfPICSR2IgJ1mzXc31TuEvEcZPc9",
++            .url = "https://github.com/Vexu/arocc/archive/a021a4599bd69622c067d82d19a804a99baf8697.tar.gz",
++            .hash = "aro-0.1.0-dev-JSD1QuXMOQBmVd9Bh0vrc36IyxEv8XoJ7hKrR1-G4UR_",
+         },
+         .compressed_mingw_includes = .{
+             .url = "https://github.com/squeek502/compressed_mingw_includes/releases/download/1.0.3/compressed_mingw_includes.tar",
+diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/cvtres.zig try2-a021a459/src/cvtres.zig
+--- pristine-resinator/src/cvtres.zig	2026-09-26 20:12:24.000000000 -0500
++++ try2-a021a459/src/cvtres.zig	2026-12-10 16:43:22.070109705 -0600
+@@ -410,8 +410,8 @@
+ };
+
+ pub const ResourceDirectoryEntry = extern struct {
+-    entry: packed union(u32) {
+-        name_offset: packed struct(u32) {
++    entry: bitpack union(u32) {
++        name_offset: bitpack struct(u32) {
+             address: u31,
+             /// This is undocumented in the PE/COFF spec, but the high bit
+             /// is set by cvtres.exe for string addresses
+@@ -419,7 +419,7 @@
+         },
+         integer_id: u32,
+     },
+-    offset: packed struct(u32) {
++    offset: bitpack struct(u32) {
+         address: u31,
+         to_subdirectory: bool,
+     },
+diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/errors.zig try2-a021a459/src/errors.zig
+--- pristine-resinator/src/errors.zig	2026-09-26 20:12:24.000000000 -0500
++++ try2-a021a459/src/errors.zig	2026-12-10 16:43:22.074109708 -0600
+@@ -156,12 +156,12 @@
+         language,
+     };
+
+-    pub const StringAndLanguage = packed struct(u32) {
++    pub const StringAndLanguage = bitpack struct(u32) {
+         id: u16,
+         language: res.Language,
+     };
+
+-    pub const FileOpenError = packed struct(u32) {
++    pub const FileOpenError = bitpack struct(u32) {
+         err: FileOpenErrorEnum,
+         filename_string_index: FilenameStringIndex,
+
+@@ -175,7 +175,7 @@
+         }
+     };
+
+-    pub const IconReadError = packed struct(u32) {
++    pub const IconReadError = bitpack struct(u32) {
+         err: IconReadErrorEnum,
+         icon_type: enum(u1) { cursor, icon },
+         filename_string_index: FilenameStringIndex,
+@@ -190,7 +190,7 @@
+         }
+     };
+
+-    pub const IconDirContext = packed struct(u32) {
++    pub const IconDirContext = bitpack struct(u32) {
+         icon_type: enum(u1) { cursor, icon },
+         icon_format: ico.ImageFormat,
+         index: u16,
+@@ -200,7 +200,7 @@
+         pub const Padding = @Int(.unsigned, 15 - @bitSizeOf(ico.BitmapHeader.Version) - @bitSizeOf(ico.ImageFormat));
+     };
+
+-    pub const BitmapReadError = packed struct(u32) {
++    pub const BitmapReadError = bitpack struct(u32) {
+         err: BitmapReadErrorEnum,
+         filename_string_index: FilenameStringIndex,
+
+@@ -214,14 +214,14 @@
+         }
+     };
+
+-    pub const BitmapUnsupportedDIB = packed struct(u32) {
++    pub const BitmapUnsupportedDIB = bitpack struct(u32) {
+         dib_version: ico.BitmapHeader.Version,
+         filename_string_index: FilenameStringIndex,
+
+         pub const FilenameStringIndex = @Int(.unsigned, 32 - @bitSizeOf(ico.BitmapHeader.Version));
+     };
+
+-    pub const AcceleratorError = packed struct(u32) {
++    pub const AcceleratorError = bitpack struct(u32) {
+         err: AcceleratorErrorEnum,
+         _: Padding = 0,
+
+@@ -235,7 +235,7 @@
+         }
+     };
+
+-    pub const ExpectedTypes = packed struct(u32) {
++    pub const ExpectedTypes = bitpack struct(u32) {
+         number: bool = false,
+         number_expression: bool = false,
+         string_literal: bool = false,
+diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/preprocess.zig try2-a021a459/src/preprocess.zig
+--- pristine-resinator/src/preprocess.zig	2026-09-26 20:12:24.000000000 -0500
++++ try2-a021a459/src/preprocess.zig	2026-12-10 16:47:00.782227054 -0600
+@@ -14,15 +14,16 @@
+     argv: []const []const u8,
+     maybe_dependencies: ?*Dependencies,
+ ) PreprocessError!void {
+-    var driver: aro.Driver = .{ .comp = comp, .diagnostics = comp.diagnostics, .aro_name = "arocc" };
++    var driver: aro.Driver = .{ .comp = comp, .diagnostics = comp.diagnostics };
+     defer driver.deinit();
++    var tc_opts: aro.Toolchain.Options = .{ .aro_name = "arocc" };
+
+     var macro_buf: std.ArrayList(u8) = .empty;
+     defer macro_buf.deinit(comp.gpa);
+
+     var discard_buffer: [64]u8 = undefined;
+     var discarding: std.Io.Writer.Discarding = .init(&discard_buffer);
+-    _ = driver.parseArgs(&discarding.writer, &macro_buf, argv) catch |err| switch (err) {
++    _ = driver.parseArgs(&tc_opts, &discarding.writer, &macro_buf, argv) catch |err| switch (err) {
+         error.FatalError => return error.ArgError,
+         error.OutOfMemory => |e| return e,
+         error.WriteFailed => unreachable,
+diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/res.zig try2-a021a459/src/res.zig
+--- pristine-resinator/src/res.zig	2026-09-26 20:12:24.000000000 -0500
++++ try2-a021a459/src/res.zig	2026-12-10 16:43:22.078109711 -0600
+@@ -77,7 +77,7 @@
+
+ /// https://learn.microsoft.com/en-us/windows/win32/menurc/common-resource-attributes
+ /// https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
+-pub const MemoryFlags = packed struct(u16) {
++pub const MemoryFlags = bitpack struct(u16) {
+     value: u16,
+
+     pub const MOVEABLE: u16 = 0x10;
+@@ -146,7 +146,7 @@
+ };
+
+ /// https://learn.microsoft.com/en-us/windows/win32/intl/language-identifiers
+-pub const Language = packed struct(u16) {
++pub const Language = bitpack struct(u16) {
+     // Note: This is the default no matter what locale the current system is set to,
+     //       e.g. even if the system's locale is en-GB, en-US will still be the
+     //       default language for resources in the Win32 rc compiler.

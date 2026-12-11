@@ -169,6 +169,7 @@ cd "${SRC_DIR}/zig-source"
     --prefix "${STAGE1_DIR}" \
     "${ZIG_BUILD_ARGS[@]}" \
     -Dno-langref \
+    -Dno-build-docs \
     -Doptimize=safe \
     2>&1 | tee "${WORK_DIR}/stage1-build.log" || {
         echo "ERROR: Stage 1 zig build failed - see ${WORK_DIR}/stage1-build.log" >&2

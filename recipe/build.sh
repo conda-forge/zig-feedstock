@@ -74,6 +74,8 @@ setup_upstream_zig_bootstrap
 
 # Bootstrap zig: upstream-bootstrap path if set, else CONDA_ZIG_BUILD
 BUILD_ZIG="${ZIG_BOOTSTRAP_EXE:-${CONDA_ZIG_BUILD}}"
+# resinator needs the bootstrap std, never ppc64le Stage 1 (below).
+RESINATOR_ZIG="${BUILD_ZIG}"
 
 export CMAKE_BUILD_PARALLEL_LEVEL="${CPU_COUNT}"
 export CMAKE_GENERATOR=Ninja
@@ -160,7 +162,7 @@ fi
 
 # Two-phase langref strategy: Phase 1 (here) ALWAYS skips langref HTML installation;
 # Phase 2 (zig build langref) handles it separately when stage3 is runnable.
-ZIG_PKG_OPTS+=(-Dno-langref)
+ZIG_PKG_OPTS+=(-Dno-langref -Dno-build-docs)
 
 if is_osx; then
   EXTRA_CMAKE_ARGS+=(
@@ -532,6 +534,11 @@ if is_not_unix; then
     fi
   fi
 fi
+
+# zig-rc/zig-windres exec this (zig 1708 removed `zig rc`).
+_resinator_bin_dir="${PREFIX}/bin"
+is_not_unix && _resinator_bin_dir="${PREFIX}/Library/bin"
+build_resinator "${RESINATOR_ZIG}" "${_resinator_bin_dir}" || { echo "ERROR: resinator build failed." >&2; exit 1; }
 
 source "${RECIPE_DIR}/building/_mingw.sh"
 generate_mingw_import_libs

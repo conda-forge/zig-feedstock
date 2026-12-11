@@ -238,6 +238,32 @@ static inline const char *zig_resolve_zig_bin(const char *baked,
     return baked;
 }
 
+/* Resolve a tool zig_impl installs next to zig (e.g. <triplet>-resinator):
+ * self-location first, then ${CONDA_PREFIX}/bin.  Returns static storage. */
+static inline const char *zig_resolve_sibling(const char *name) {
+    static char buf[PATH_MAX];
+
+    char self[PATH_MAX];
+    if (zig_self_path(self, sizeof self) == 0) {
+        char *slash = strrchr(self, '/');
+        if (slash) {
+            *slash = '\0';
+            int n = snprintf(buf, sizeof buf, "%s/%s", self, name);
+            if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+                return buf;
+        }
+    }
+
+    const char *cp = getenv("CONDA_PREFIX");
+    if (cp && *cp) {
+        int n = snprintf(buf, sizeof buf, "%s/bin/%s", cp, name);
+        if (n > 0 && (size_t)n < sizeof buf)
+            return buf;
+    }
+
+    return name;
+}
+
 /* Replace this process with zig.  Returns only on failure. */
 static inline int exec_zig(const char *zig_bin, char *const argv[]) {
     /* Test-observability hook: print the final argv instead of exec'ing. */

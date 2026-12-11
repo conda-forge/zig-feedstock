@@ -64,6 +64,8 @@ def main():
     native_triplet = os.environ.get("NATIVE_TRIPLET", conda_triplet)
     conda_zig_build = f"{native_triplet}-zig"
     conda_zig_host = f"{conda_triplet}-zig"
+    # resinator ships in the zig_impl this package runs against (see recipe run deps).
+    resinator_triplet = native_triplet if cross_compiler == "true" else conda_triplet
 
     if os.environ.get("DEBUG_ZIG_BUILD") == "1":
         print(f"PKG_NAME: {os.environ.get('PKG_NAME', 'unknown')}")
@@ -91,6 +93,7 @@ def main():
         is_nonunix=is_nonunix,
         shim_on_target=shim_on_target,
         shim_exec_target=shim_exec_target,
+        resinator_triplet=resinator_triplet,
     )
 
 
@@ -119,6 +122,7 @@ def main():
             is_nonunix=is_nonunix,
             shim_on_target=shim_on_target,
             shim_exec_target=shim_exec_target,
+            resinator_triplet=resinator_triplet,
         )
 
         if is_nonunix:
@@ -372,8 +376,10 @@ def install_zig_cc_wrappers(
     is_nonunix: bool = False,
     shim_on_target: bool = False,
     shim_exec_target: str | None = None,
+    resinator_triplet: str = "",
 ):
     """Install zig-cc/cxx/ar/ranlib/asm/rc wrapper scripts from templates."""
+    resinator_name = f"{resinator_triplet or conda_triplet}-resinator"
 
     # Strip glibc version for cc/c++ target (clang rejects ".2.17" suffix)
     # llvm.zig-triple-no-glibc-version.patch stops it reaching LLVM's triple.
@@ -394,6 +400,7 @@ def install_zig_cc_wrappers(
         "@ZIG_TARGET@": cc_target,
         "@ZIG_TARGET_ARCH@": target_arch,
         "@WRAPPER_PREFIX@": f"{conda_triplet}-",
+        "@RESINATOR_NAME@": resinator_name,
     }
 
     if is_nonunix:
@@ -420,28 +427,31 @@ def install_zig_cc_wrappers(
         tool_src = recipe_dir / "building" / "zig-tool-nonunix.c"
         if tool_src.exists():
             zig_target_for_asm = replacements.get("@ZIG_TARGET@", "native")
+            # Each arg ends ", " (NULL-terminated array); zig-rc execs resinator bare.
             tool_prefix_args = {
-                "zig-ar":     '"ar"',
-                "zig-ranlib": '"ranlib"',
-                "zig-rc":     '"rc"',
-                "zig-lld":    '"lld-link"',
-                "zig-asm":    f'"cc", "-target", "{zig_target_for_asm}", "-mcpu=baseline"',
+                "zig-ar":     '"ar", ',
+                "zig-ranlib": '"ranlib", ',
+                "zig-rc":     '',
+                "zig-lld":    '"lld-link", ',
+                "zig-asm":    f'"cc", "-target", "{zig_target_for_asm}", "-mcpu=baseline", ',
             }
             for name, prefix_args in tool_prefix_args.items():
                 tool_replacements = {
                     **replacements,
-                    "@ZIG_BIN_NAME@": zig_bin_name,
+                    "@ZIG_BIN_NAME@": f"{resinator_name}.exe" if name == "zig-rc" else zig_bin_name,
                     "@ZIG_PREFIX_ARGS@": prefix_args,
+                    "@ZIG_FALLBACK_BIN_NAME@": zig_bin_name if name == "zig-rc" else "",
                 }
                 _compile_c_shim(tool_src, wrapper_dir / f"{conda_triplet}-{name}.exe", tool_replacements, extra_args=("-lkernel32",), target=shim_exec_target)
             print(f"Compiled {len(tool_prefix_args)} tool shims")
 
-        # Compile zig-windres.exe (dedicated shim with -o -> -fo translation)
+        # Compile zig-windres.exe (dedicated resinator shim with -o -> -fo translation)
         windres_src = recipe_dir / "building" / "zig-windres-nonunix.c"
         if windres_src.exists():
             windres_replacements = {
                 **replacements,
-                "@ZIG_BIN_NAME@": zig_bin_name,
+                "@ZIG_BIN_NAME@": f"{resinator_name}.exe",
+                "@ZIG_FALLBACK_BIN_NAME@": zig_bin_name,
             }
             _compile_c_shim(windres_src, wrapper_dir / f"{conda_triplet}-zig-windres.exe", windres_replacements, extra_args=("-lkernel32",), target=shim_exec_target)
 
