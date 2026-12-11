@@ -18,6 +18,7 @@
 #include <windows.h>
 
 #define ZIG_BIN_NAME "@ZIG_BIN_NAME@"
+#define ZIG_FALLBACK_BIN_NAME "@ZIG_FALLBACK_BIN_NAME@"
 
 /* --- Find zig binary --- */
 static int find_zig(char *out, size_t out_size) {
@@ -27,9 +28,15 @@ static int find_zig(char *out, size_t out_size) {
 int main(int argc, char *argv[]) {
     init_zig_global_cache_dir();
 
-    /* Find zig binary */
+    /* Find resinator; else zig with "rc" */
     char zig_path[MAX_PATH];
-    if (!find_zig(zig_path, MAX_PATH)) {
+    int use_rc = 0;
+    int found = find_zig(zig_path, MAX_PATH);
+    if (!found) {
+        /* fallback: pre-1708 zig_impl has no resinator but has `zig rc` */
+        found = use_rc = zig_find_in_prefixes(zig_path, MAX_PATH, ZIG_FALLBACK_BIN_NAME) != NULL;
+    }
+    if (!found) {
         fprintf(stderr, "ERROR: zig-windres: resinator not found (%s)\n", ZIG_BIN_NAME);
         fprintf(stderr, "  PREFIX=%s\n",
                 getenv("PREFIX") ? getenv("PREFIX") : "(unset)");
@@ -48,6 +55,8 @@ int main(int argc, char *argv[]) {
 
     int ni = 0;
     new_argv[ni++] = zig_path;
+    if (use_rc)
+        new_argv[ni++] = "rc";
 
     /* Translate user args: -o <X> -> -fo <X>, -o<X> -> -fo<X>.
      * -i <file>/-i<file> is GNU windres's input file, but resinator's -i means

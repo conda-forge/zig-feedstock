@@ -440,6 +440,7 @@ def install_zig_cc_wrappers(
                     **replacements,
                     "@ZIG_BIN_NAME@": f"{resinator_name}.exe" if name == "zig-rc" else zig_bin_name,
                     "@ZIG_PREFIX_ARGS@": prefix_args,
+                    "@ZIG_FALLBACK_BIN_NAME@": zig_bin_name if name == "zig-rc" else "",
                 }
                 _compile_c_shim(tool_src, wrapper_dir / f"{conda_triplet}-{name}.exe", tool_replacements, extra_args=("-lkernel32",), target=shim_exec_target)
             print(f"Compiled {len(tool_prefix_args)} tool shims")
@@ -450,6 +451,7 @@ def install_zig_cc_wrappers(
             windres_replacements = {
                 **replacements,
                 "@ZIG_BIN_NAME@": f"{resinator_name}.exe",
+                "@ZIG_FALLBACK_BIN_NAME@": zig_bin_name,
             }
             _compile_c_shim(windres_src, wrapper_dir / f"{conda_triplet}-zig-windres.exe", windres_replacements, extra_args=("-lkernel32",), target=shim_exec_target)
 

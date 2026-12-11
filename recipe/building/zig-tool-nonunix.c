@@ -29,6 +29,8 @@
 #include <windows.h>
 
 #define ZIG_BIN_NAME "@ZIG_BIN_NAME@"
+/* Non-empty only for zig-rc: zig binary used with "rc" when resinator is absent. */
+#define ZIG_FALLBACK_BIN_NAME "@ZIG_FALLBACK_BIN_NAME@"
 
 static const char *PREFIX_ARGS[] = { @ZIG_PREFIX_ARGS@ NULL };
 static const size_t PREFIX_ARGS_COUNT = sizeof(PREFIX_ARGS) / sizeof(PREFIX_ARGS[0]) - 1;
@@ -42,7 +44,13 @@ int main(int argc, char *argv[]) {
 
     /* Find zig binary. */
     char zig_path[MAX_PATH];
-    if (!find_zig(zig_path, MAX_PATH)) {
+    int use_rc = 0;
+    int found = find_zig(zig_path, MAX_PATH);
+    if (!found && ZIG_FALLBACK_BIN_NAME[0] != '\0') {
+        /* fallback: pre-1708 zig_impl has no resinator but has `zig rc` */
+        found = use_rc = zig_find_in_prefixes(zig_path, MAX_PATH, ZIG_FALLBACK_BIN_NAME) != NULL;
+    }
+    if (!found) {
         fprintf(stderr, "ERROR: zig-tool: zig binary not found (%s)\n", ZIG_BIN_NAME);
         fprintf(stderr, "  PREFIX=%s\n",
                 getenv("PREFIX") ? getenv("PREFIX") : "(unset)");
@@ -52,7 +60,7 @@ int main(int argc, char *argv[]) {
     }
 
     /* Build new argv: zig_path PREFIX_ARGS... argv[1..argc-1] NULL */
-    int new_argc = 1 + (int)PREFIX_ARGS_COUNT + (argc - 1);
+    int new_argc = 1 + use_rc + (int)PREFIX_ARGS_COUNT + (argc - 1);
     const char **new_argv = malloc(sizeof(char *) * (new_argc + 1));
     if (!new_argv) {
         fprintf(stderr, "ERROR: zig-tool: malloc failed\n");
@@ -61,6 +69,8 @@ int main(int argc, char *argv[]) {
 
     int ni = 0;
     new_argv[ni++] = zig_path;
+    if (use_rc)
+        new_argv[ni++] = "rc";
     for (size_t i = 0; i < PREFIX_ARGS_COUNT; i++)
         new_argv[ni++] = PREFIX_ARGS[i];
     for (int i = 1; i < argc; i++)

@@ -880,15 +880,17 @@ static int run_lld(const char *zig_bin, const char *prog, int argc, char *argv[]
 }
 
 /* zig 1708 removed `zig rc`; resinator takes the same args without "rc". */
-static int run_rc(const char *rc_bin, const char *prog, int argc, char *argv[]) {
+static int run_rc(const char *rc_bin, int use_rc, const char *prog, int argc, char *argv[]) {
     const char **new_argv =
-        (const char **)malloc(sizeof(char *) * (size_t)(argc + 1));
+        (const char **)malloc(sizeof(char *) * (size_t)(argc + 2));
     if (!new_argv) {
         fprintf(stderr, "ERROR: %s: malloc failed\n", prog);
         return 1;
     }
     int ni = 0, i;
     new_argv[ni++] = rc_bin;
+    if (use_rc)
+        new_argv[ni++] = "rc";
     for (i = 1; i < argc; i++)
         new_argv[ni++] = argv[i];
     new_argv[ni] = NULL;
@@ -907,15 +909,17 @@ static int run_rc(const char *rc_bin, const char *prog, int argc, char *argv[]) 
  * Both spaced and concatenated -i are captured and re-emitted as a
  * positional arg after all options (resinator requires positional input),
  * rather than left as a stray -i that resinator would misparse. */
-static int run_windres(const char *rc_bin, const char *prog, int argc, char *argv[]) {
+static int run_windres(const char *rc_bin, int use_rc, const char *prog, int argc, char *argv[]) {
     const char **new_argv =
-        (const char **)malloc(sizeof(char *) * (size_t)(2 * argc + 2));
+        (const char **)malloc(sizeof(char *) * (size_t)(2 * argc + 3));
     if (!new_argv) {
         fprintf(stderr, "ERROR: %s: malloc failed\n", prog);
         return 1;
     }
     int ni = 0, i;
     new_argv[ni++] = rc_bin;
+    if (use_rc)
+        new_argv[ni++] = "rc";
     const char *captured_input = NULL;
     for (i = 1; i < argc; i++) {
         if (str_eq(argv[i], "-o")) {
@@ -1054,14 +1058,20 @@ int main(int argc, char *argv[]) {
 
     const char *zig_bin = zig_resolve_zig_bin(ZIG_BIN, WRAPPER_PREFIX);
 
+    /* fallback: pre-1708 zig_impl has no resinator but has `zig rc` */
+    const char *rc_bin = zig_resolve_sibling(RESINATOR_NAME);
+    int use_rc = access(rc_bin, X_OK) != 0;
+    if (use_rc)
+        rc_bin = zig_bin;
+
     switch (mode) {
     case MODE_CC:      return run_cc(zig_bin, prog, 0, argc, argv);
     case MODE_CXX:     return run_cc(zig_bin, prog, 1, argc, argv);
     case MODE_AR:      return run_ar(zig_bin, prog, argc, argv);
     case MODE_RANLIB:  return run_passthrough(zig_bin, prog, "ranlib", argc, argv);
-    case MODE_RC:      return run_rc(zig_resolve_sibling(RESINATOR_NAME), prog, argc, argv);
+    case MODE_RC:      return run_rc(rc_bin, use_rc, prog, argc, argv);
     case MODE_LLD:     return run_lld(zig_bin, prog, argc, argv);
-    case MODE_WINDRES: return run_windres(zig_resolve_sibling(RESINATOR_NAME), prog, argc, argv);
+    case MODE_WINDRES: return run_windres(rc_bin, use_rc, prog, argc, argv);
     case MODE_ASM:     return run_asm(zig_bin, prog, argc, argv);
     case MODE_FORCE_LOAD_CC:  return run_cc(zig_bin, prog, 0, argc, argv);
     case MODE_FORCE_LOAD_CXX: return run_cc(zig_bin, prog, 1, argc, argv);
