@@ -492,6 +492,15 @@ def install_zig_cc_wrappers(
             shutil.copymode(first, dst)
         print(f"Installed {len(mux_names)} multiplexer wrappers (1 compiled, {len(mux_names) - 1} copied)")
 
+        # Opt-in mingw names (unix-hosted win-64 only). ar/ranlib/windres/ld are
+        # left to binutils_impl_win-64, which installs the same prefixed names.
+        if conda_triplet == "x86_64-pc-windows-msvc":
+            for tool in ("gcc", "g++", "cc", "c++", "cpp"):
+                dst = wrapper_dir / f"x86_64-w64-mingw32-{tool}"
+                shutil.copyfile(first, dst)
+                shutil.copymode(first, dst)
+            print("Installed 5 x86_64-w64-mingw32-* mingw aliases")
+
         if "-linux-gnu" in conda_triplet:
             install_cxx_overlay(prefix, conda_triplet)
 

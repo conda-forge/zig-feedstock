@@ -54,6 +54,10 @@ static int zig_tr_wl_drop_gate(const char *arg) {
     if (zig_tr_streq(arg, "-Wl,--color-diagnostics")) return 1;
     if (zig_tr_starts_with(arg, "-Wl,-rpath-link")) return 1;
     if (zig_tr_streq(arg, "-Wl,--disable-new-dtags")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--enable-auto-import")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--disable-auto-import")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--no-high-entropy-va")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--disable-high-entropy-va")) return 1;
     return 0;
 }
 

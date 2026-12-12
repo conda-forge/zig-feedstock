@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17081
+  build_number: 17082
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -749,6 +749,11 @@ outputs:
                   then:
                     - etc/conda/activate.d/zig_msvc_libc.sh
                     - etc/conda/deactivate.d/zig_msvc_libc.sh
+                    - bin/x86_64-w64-mingw32-gcc
+                    - bin/x86_64-w64-mingw32-g++
+                    - bin/x86_64-w64-mingw32-cc
+                    - bin/x86_64-w64-mingw32-c++
+                    - bin/x86_64-w64-mingw32-cpp
                 # Post-install tests
                 - etc/conda/test-files/zig*
 
@@ -842,6 +847,25 @@ outputs:
             files:
               recipe:
                 - testing/test_msvc_cross.py
+            requirements:
+              build:
+                - python >=3.10
+              run:
+                - llvm-tools ${{ llvm_version }}.*
+
+          # unix-hosted win-64 opt-in mingw aliases: gnu ABI link + PE checks
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+              content:
+                - if: xc_unix_w64
+                  then:
+                    - python testing/test_mingw_wrappers.py
+                  else:
+                    - echo "SKIP mingw wrapper probe (not unix-hosted win-64)"
+            files:
+              recipe:
+                - testing/test_mingw_wrappers.py
             requirements:
               build:
                 - python >=3.10

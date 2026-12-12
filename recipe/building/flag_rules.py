@@ -339,6 +339,12 @@ R7_WL_DROP_HYBRID = dict(
         dict(form="exact", value="-Wl,--color-diagnostics", gate="always"),
         dict(form="prefix", value="-Wl,-rpath-link", gate="always"),
         dict(form="exact", value="-Wl,--disable-new-dtags", gate="always"),
+        # GNU-ld PE flags from mingw consumers; no target gate exists, so
+        # "always" is the closest gate (no-ops on non-PE targets anyway).
+        dict(form="exact", value="-Wl,--enable-auto-import", gate="always"),
+        dict(form="exact", value="-Wl,--disable-auto-import", gate="always"),
+        dict(form="exact", value="-Wl,--no-high-entropy-va", gate="always"),
+        dict(form="exact", value="-Wl,--disable-high-entropy-va", gate="always"),
     ],
 )
 
