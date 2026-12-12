@@ -1,6 +1,6 @@
-diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/build.zig.zon try2-a021a459/build.zig.zon
---- pristine-resinator/build.zig.zon	2026-09-26 20:12:24.000000000 -0500
-+++ try2-a021a459/build.zig.zon	2026-12-10 16:43:22.062109702 -0600
+diff -ruN a/build.zig.zon b/build.zig.zon
+--- a/build.zig.zon
++++ b/build.zig.zon
 @@ -4,8 +4,8 @@
      .fingerprint = 0xf8223bb821ba5ab2,
      .dependencies = .{
@@ -12,9 +12,21 @@ diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/build.zig.zon t
          },
          .compressed_mingw_includes = .{
              .url = "https://github.com/squeek502/compressed_mingw_includes/releases/download/1.0.3/compressed_mingw_includes.tar",
-diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/cvtres.zig try2-a021a459/src/cvtres.zig
---- pristine-resinator/src/cvtres.zig	2026-09-26 20:12:24.000000000 -0500
-+++ try2-a021a459/src/cvtres.zig	2026-12-10 16:43:22.070109705 -0600
+diff -ruN a/src/auto_includes.zig b/src/auto_includes.zig
+--- a/src/auto_includes.zig
++++ b/src/auto_includes.zig
+@@ -46,7 +46,7 @@
+         .verify_checksum = false,
+     });
+
+-    try std.tar.pipeToFileSystem(io, resinator_cache_dir, &decompress.reader, .{ .mode_mode = .ignore });
++    try std.tar.extract(io, resinator_cache_dir, &decompress.reader, .{ .mode_mode = .ignore });
+     const include_ver_contents = std.fmt.comptimePrint("{}", .{include_ver});
+     try resinator_cache_dir.writeFile(io, .{ .sub_path = "include_ver", .data = include_ver_contents });
+
+diff -ruN a/src/cvtres.zig b/src/cvtres.zig
+--- a/src/cvtres.zig
++++ b/src/cvtres.zig
 @@ -410,8 +410,8 @@
  };
 
@@ -35,9 +47,19 @@ diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/cvtres.zig 
          address: u31,
          to_subdirectory: bool,
      },
-diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/errors.zig try2-a021a459/src/errors.zig
---- pristine-resinator/src/errors.zig	2026-09-26 20:12:24.000000000 -0500
-+++ try2-a021a459/src/errors.zig	2026-12-10 16:43:22.074109708 -0600
+@@ -1073,7 +1073,8 @@
+         pub fn fromStringIgnoreCase(str: []const u8) ?Arch {
+             if (str.len > longest_name) return null;
+             var lower_buf: [longest_name]u8 = undefined;
+-            const lower = std.ascii.lowerString(&lower_buf, str);
++            const lower = lower_buf[0..str.len];
++            std.ascii.lowerString(lower, str);
+             return std.meta.stringToEnum(Arch, lower);
+         }
+
+diff -ruN a/src/errors.zig b/src/errors.zig
+--- a/src/errors.zig
++++ b/src/errors.zig
 @@ -156,12 +156,12 @@
          language,
      };
@@ -106,9 +128,9 @@ diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/errors.zig 
          number: bool = false,
          number_expression: bool = false,
          string_literal: bool = false,
-diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/preprocess.zig try2-a021a459/src/preprocess.zig
---- pristine-resinator/src/preprocess.zig	2026-09-26 20:12:24.000000000 -0500
-+++ try2-a021a459/src/preprocess.zig	2026-12-10 16:47:00.782227054 -0600
+diff -ruN a/src/preprocess.zig b/src/preprocess.zig
+--- a/src/preprocess.zig
++++ b/src/preprocess.zig
 @@ -14,15 +14,16 @@
      argv: []const []const u8,
      maybe_dependencies: ?*Dependencies,
@@ -128,9 +150,9 @@ diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/preprocess.
          error.FatalError => return error.ArgError,
          error.OutOfMemory => |e| return e,
          error.WriteFailed => unreachable,
-diff -ruN -x zig-pkg -x .zig-cache -x zig-out pristine-resinator/src/res.zig try2-a021a459/src/res.zig
---- pristine-resinator/src/res.zig	2026-09-26 20:12:24.000000000 -0500
-+++ try2-a021a459/src/res.zig	2026-12-10 16:43:22.078109711 -0600
+diff -ruN a/src/res.zig b/src/res.zig
+--- a/src/res.zig
++++ b/src/res.zig
 @@ -77,7 +77,7 @@
 
  /// https://learn.microsoft.com/en-us/windows/win32/menurc/common-resource-attributes

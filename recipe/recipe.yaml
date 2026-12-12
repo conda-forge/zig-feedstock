@@ -2,15 +2,15 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17080
+  build_number: 17081
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
   snapshot: "1708+99ab0934a"
-  snapshot_ref: "1192"
-  build_ref: "11920"
+  snapshot_ref: "1708"
+  build_ref: "17080"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
 
   # This can change with upstream versions (although not too likely)
@@ -258,11 +258,13 @@ source:
   - url: https://github.com/squeek502/resinator/archive/bee07836774bd1e5adf4fe5b199c87ddcebd4c4d.tar.gz
     sha256: bd139c172cb979b649a25d72c9136963b86957493937614f3a4953796c281cf9
     patches:
-      - patches/resinator/0001-build-with-zig-1192-and-aro-a021a459.patch
+      - patches/resinator/0001-build-with-zig-1708-and-aro-a021a459.patch
     target_directory: resinator
   # Vendored at zig-pkg/<build.zig.zon hash> so the resinator build is offline.
   - url: https://github.com/Vexu/arocc/archive/a021a4599bd69622c067d82d19a804a99baf8697.tar.gz
     sha256: f1d616fa255a192422d7860c3822a6faba57423e9f61671584ff1ea854d470ca
+    patches:
+      - patches/resinator/aro-0001-ascii-case-returns-void.patch
     target_directory: resinator/zig-pkg/aro-0.1.0-dev-JSD1QuXMOQBmVd9Bh0vrc36IyxEv8XoJ7hKrR1-G4UR_
   - url: https://github.com/squeek502/compressed_mingw_includes/releases/download/1.0.3/compressed_mingw_includes.tar
     sha256: 97b2802d107c423dd637855ed24ed1ff3757a8b63532a53ba56afa3bbd98b45d
