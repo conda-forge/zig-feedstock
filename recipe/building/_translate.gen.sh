@@ -163,7 +163,7 @@ _zig_translate_flags() {
 
         # R7: hybrid-gated -Wl,* drop -- gate=always members first.
         case "$_a" in
-            -Wl,--color-diagnostics | -Wl,-rpath-link* | -Wl,--disable-new-dtags)
+            -Wl,--color-diagnostics | -Wl,-rpath-link* | -Wl,--disable-new-dtags | -Wl,--enable-auto-import | -Wl,--disable-auto-import | -Wl,--no-high-entropy-va | -Wl,--disable-high-entropy-va)
                 _i=$((_i + 1))
                 continue
                 ;;

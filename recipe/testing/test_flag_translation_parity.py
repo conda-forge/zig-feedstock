@@ -272,6 +272,19 @@ GEN_CASES: list[GenCase] = [
         14, "-print-sysroot intercepted on unix profile, prints empty _sr",
         "cc", ["-print-sysroot"], _gen_sysroot_assert,
     ),
+    GenCase(
+        15, "mingw PE -Wl,* flags always dropped, neighbours kept",
+        "cc",
+        [
+            "-Wl,--enable-auto-import", "-Wl,--disable-auto-import",
+            "-Wl,--no-high-entropy-va", "-Wl,--disable-high-entropy-va",
+            "-Wl,-z,now",
+        ],
+        _gen_both(
+            lambda r: r.tokens.count("-Wl,-z,now") == 1
+            and not any(("auto-import" in t or "high-entropy-va" in t) for t in r.tokens)
+        ),
+    ),
 ]
 
 
