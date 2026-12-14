@@ -20,10 +20,24 @@ PREFIX_NAME = "x86_64-w64-mingw32-"
 PROVIDED = ("gcc", "g++", "cc", "c++", "cpp")
 ABSENT = ("ar", "ranlib", "windres", "dlltool", "objcopy")
 C_SRC = '#include <stdio.h>\nint main(void) { puts("hi"); return 0; }\n'
+UBSAN_SRC = "int add(int a, int b) { return a + b; }\n"
+UBSAN_MARK = b"__ubsan_handle"
+HDR_SRC = "#include <windows.h>\n#include <stdio.h>\nint f(int a,int b){return a+b;}\n"
 LINK_FLAGS = [
     "-Wl,--enable-auto-import",
-    "-Wl,--disable-dynamicbase",
+    "-Wl,--hash-size=7,--disable-dynamicbase",
     "-Wl,--disable-high-entropy-va",
+    "-Wl,--hash-size=31",
+    "-Wl,--reduce-memory-overheads",
+    "-Xlinker",
+    "--hash-size=31",
+    "-Wl,--disable-high-entropy-va,--hash-size,31",
+    "-Xlinker",
+    "--hash-size",
+    "-Xlinker",
+    "31",
+    "-Xlinker",
+    "--reduce-memory-overheads",
     "-lchkstk_ms",
     "-lucrt",
 ]
@@ -104,6 +118,46 @@ def _check_link(label, cc, td, env_extra=None, check_dynbase=False):
     return True
 
 
+def _compile_obj(cc, td, extra):
+    cmd = [str(cc), "-c", "-o", "ub.o", "ub.c"] + extra
+    proc = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S)
+    if proc.returncode != 0:
+        print("MINGW-WRAP ubsan: FAIL compile rc=%d %s" % (proc.returncode, extra))
+        print("\n".join((proc.stderr or "").splitlines()[:STDERR_LINES]))
+        return None
+    return Path(td, "ub.o").read_bytes()
+
+
+def _check_ubsan(cc, td):
+    Path(td, "ub.c").write_text(UBSAN_SRC)
+    plain = _compile_obj(cc, td, [])
+    sanitized = _compile_obj(cc, td, ["-fsanitize=undefined"])
+    if plain is None or sanitized is None:
+        return False
+    if UBSAN_MARK not in sanitized:
+        print("MINGW-WRAP ubsan: FAIL explicit -fsanitize=undefined emitted no %r (probe broken)" % UBSAN_MARK)
+        return False
+    if UBSAN_MARK in plain:
+        print("MINGW-WRAP ubsan: FAIL default compile references %r" % UBSAN_MARK)
+        return False
+    explicit = _compile_obj(cc, td, ["--target=x86_64-windows-gnu"])
+    if explicit is None:
+        return False
+    if UBSAN_MARK in explicit:
+        print("MINGW-WRAP ubsan: FAIL --target=x86_64-windows-gnu compile references %r" % UBSAN_MARK)
+        return False
+    Path(td, "ub.c").write_text(HDR_SRC)
+    bare = _compile_obj(cc, td, ["--target=x86_64-unknown-windows"])
+    if bare is None:
+        return False
+    if UBSAN_MARK in bare:
+        print("MINGW-WRAP ubsan: FAIL --target=x86_64-unknown-windows compile references %r" % UBSAN_MARK)
+        return False
+    print("MINGW-WRAP ubsan: PASS default has no ubsan refs; explicit -fsanitize=undefined does")
+    print("MINGW-WRAP abi-less target: PASS --target=x86_64-unknown-windows compiles windows.h, no ubsan refs")
+    return True
+
+
 def main():
     bindir = _bin_dir()
     if bindir is None:
@@ -112,13 +166,15 @@ def main():
     ok_names = _check_names(bindir)
     with tempfile.TemporaryDirectory() as td:
         ok_link = _check_link("alias", bindir / (PREFIX_NAME + "gcc"), td, check_dynbase=True)
+    with tempfile.TemporaryDirectory() as td:
+        ok_ubsan = _check_ubsan(bindir / (PREFIX_NAME + "gcc"), td)
     triplet_cc = sorted(bindir.glob("*-windows-msvc-zig-cc"))
     if not triplet_cc:
         print("MINGW-WRAP env: FAIL no <triplet>-zig-cc in %s" % bindir)
         return 1
     with tempfile.TemporaryDirectory() as td:
         ok_env = _check_link("ZIG_WIN_ABI", triplet_cc[0], td, {"ZIG_WIN_ABI": "gnu"}, check_dynbase=True)
-    return 0 if (ok_names and ok_link and ok_env) else 1
+    return 0 if (ok_names and ok_link and ok_ubsan and ok_env) else 1
 
 
 if __name__ == "__main__":

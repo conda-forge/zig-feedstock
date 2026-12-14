@@ -47,7 +47,7 @@ _PT_DYNAMIC = 2
 _DT_NULL = 0
 _DT_NEEDED = 1
 _DT_STRTAB = 5
-_LINK_TIMEOUT_S = 300
+_LINK_TIMEOUT_S = 600
 
 
 def read_dt_needed(path: Path) -> list[str]:
