@@ -187,8 +187,8 @@ def _c_print_search_dirs_fn() -> str:
 static void zig_tr_print_search_dirs(const zig_translate_profile *profile) {
     char zig_lib[512];
     char programs[512];
-    char mingw_common[512];
-    char mingw_arch[512];
+    char mingw_common[512 + 32];
+    char mingw_arch[512 + 32];
     const char *arch_leaf = zig_tr_streq(profile->zig_target_arch, "aarch64") ? "libarm64" : "lib-x86_64";
     if (profile->is_win) {
         snprintf(zig_lib, sizeof(zig_lib), "%s\\\\Library\\\\lib\\\\zig", profile->conda_prefix);

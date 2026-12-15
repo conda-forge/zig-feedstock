@@ -73,6 +73,24 @@ static int ends_with(const char *s, const char *suffix) {
     return ls >= lx && strcmp(s + (ls - lx), suffix) == 0;
 }
 
+/* malloc'd "<arch>-windows-gnu" for an ABI-less windows or w64-mingw32 target, else NULL */
+static char *gnu_target_for(const char *t) {
+    int mingw = strstr(t, "w64-mingw32") != NULL;
+    int bare = strstr(t, "windows") != NULL && strstr(t, "-msvc") == NULL &&
+               strstr(t, "-gnu") == NULL && strstr(t, "-itanium") == NULL &&
+               strstr(t, "mingw") == NULL;
+    if (!mingw && !bare)
+        return NULL;
+    const char *dash = strchr(t, '-');
+    size_t alen = dash ? (size_t)(dash - t) : strlen(t);
+    char *r = (char *)malloc(alen + sizeof("-windows-gnu"));
+    if (!r)
+        return NULL;
+    memcpy(r, t, alen);
+    memcpy(r + alen, "-windows-gnu", sizeof("-windows-gnu"));
+    return r;
+}
+
 /* -all_load applies to archives actually present on the link line; mirrors
  * bash's `[[ "$_a" == *.a ]] && [[ -f "$_a" ]]`
  * (_zig-force-load-common.sh:66). */
@@ -209,36 +227,67 @@ static int is_post_translate_drop(const char *arg) {
 #define DYNBASE_OLD "--disable-dynamicbase"
 #define DYNBASE_NEW "--no-dynamicbase"
 
-/* -Wl,a,--disable-dynamicbase,b -> malloc'd copy with that element renamed;
- * NULL when nothing to rewrite. */
-static char *wl_rewrite_dynamicbase(const char *arg) {
+/* GNU-ld-only options zig's lld rejects: --hash-size[=N], --reduce-memory-overheads,
+ * and the PE flags R7 drops standalone (mirrored for comma lists / -Xlinker).
+ * Returns 1 if dropped; *takes_val = 1 for the bare "--hash-size" (value follows). */
+static int is_gnu_ld_only(const char *s, int *takes_val) {
+    *takes_val = str_eq(s, "--hash-size");
+    return *takes_val || starts_with(s, "--hash-size=") ||
+           str_eq(s, "--reduce-memory-overheads") ||
+           str_eq(s, "--enable-auto-import") || str_eq(s, "--disable-auto-import") ||
+           str_eq(s, "--no-high-entropy-va") || str_eq(s, "--disable-high-entropy-va");
+}
+
+/* -Wl,a,--disable-dynamicbase,b -> malloc'd copy with that element renamed and
+ * GNU-ld-only elements removed; NULL when nothing to rewrite.  *drop = 1 when
+ * the whole arg ends up empty. */
+static char *wl_rewrite(const char *arg, int *drop) {
     size_t lo = strlen(DYNBASE_OLD), ln = strlen(DYNBASE_NEW);
-    const char *p = arg + 4;
+    const char *p;
     char *out, *w;
-    int hit = 0;
+    int hit = 0, kept = 0, skip_val = 0;
+    *drop = 0;
     if (!starts_with(arg, "-Wl,") || !(out = (char *)malloc(strlen(arg) + 1)))
         return NULL;
+    p = arg + 4;
     memcpy(out, arg, 4);
     w = out + 4;
     for (;;) {
         const char *e = strchr(p, ',');
         size_t n = e ? (size_t)(e - p) : strlen(p);
-        if (n == lo && strncmp(p, DYNBASE_OLD, lo) == 0) {
-            memcpy(w, DYNBASE_NEW, ln);
-            w += ln;
+        char elem[64];
+        int tv = 0, skip = skip_val;
+        skip_val = 0;
+        if (!skip && n < sizeof(elem)) {
+            memcpy(elem, p, n);
+            elem[n] = '\0';
+            if (is_gnu_ld_only(elem, &tv)) {
+                skip = 1;
+                skip_val = tv;
+            }
+        }
+        if (skip) {
             hit = 1;
         } else {
-            memcpy(w, p, n);
-            w += n;
+            if (kept++)
+                *w++ = ',';
+            if (n == lo && strncmp(p, DYNBASE_OLD, lo) == 0) {
+                memcpy(w, DYNBASE_NEW, ln);
+                w += ln;
+                hit = 1;
+            } else {
+                memcpy(w, p, n);
+                w += n;
+            }
         }
         if (!e)
             break;
-        *w++ = ',';
         p = e + 1;
     }
     *w = '\0';
-    if (!hit) {
+    if (!hit || !kept) {
         free(out);
+        *drop = hit && !kept;
         return NULL;
     }
     return out;
@@ -246,11 +295,20 @@ static char *wl_rewrite_dynamicbase(const char *arg) {
 
 /* windows-gnu only: zig rejects --disable-dynamicbase (use --no-dynamicbase),
  * -lucrt and -lchkstk_ms (compiler_rt provides ___chkstk_ms; UCRT is linked
- * via api-ms-win-crt-*).  Rewrites/compacts in place; returns the new count. */
+ * via api-ms-win-crt-*), and GNU-ld-only --hash-size/--reduce-memory-overheads.
+ * Rewrites/compacts in place; returns the new count. */
 static int windows_gnu_fixups(const char **a, int n) {
     int i, wi = 0;
     for (i = 0; i < n; i++) {
         const char *s = a[i], *r;
+        int tv = 0, drop = 0;
+        if (str_eq(s, "-Xlinker") && i + 1 < n && is_gnu_ld_only(a[i + 1], &tv)) {
+            /* "-Xlinker --hash-size -Xlinker N" has a second pair */
+            if (tv && i + 3 < n && str_eq(a[i + 2], "-Xlinker"))
+                i += 2;
+            i++;
+            continue;
+        }
         if (str_eq(s, "-lucrt") || str_eq(s, "-lchkstk_ms"))
             continue;
         if (str_eq(s, "-l") && i + 1 < n &&
@@ -260,8 +318,10 @@ static int windows_gnu_fixups(const char **a, int n) {
         }
         if (str_eq(s, DYNBASE_OLD) && wi > 0 && str_eq(a[wi - 1], "-Xlinker"))
             s = DYNBASE_NEW;
-        else if ((r = wl_rewrite_dynamicbase(s)) != NULL)
+        else if ((r = wl_rewrite(s, &drop)) != NULL)
             s = r;
+        else if (drop)
+            continue;
         a[wi++] = s;
     }
     return wi;
@@ -632,7 +692,39 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
         filtered[fi++] = arg;
     }
     free(out_argv);
-    if (ends_with(zig_target, "-windows-gnu"))
+    /* effective target: the caller's -target/--target= (last wins) else the baked one */
+    const char *eff_target = zig_target;
+    int eff_from_caller = 0;
+    int wrapper_win_gnu = ends_with(zig_target, "-windows-gnu");
+    for (i = 0; i < fi; i++) {
+        if (str_eq(filtered[i], "-target") && i + 1 < fi) {
+            i++;
+            char *g = wrapper_win_gnu ? gnu_target_for(filtered[i]) : NULL;
+            if (g)
+                filtered[i] = g;
+            eff_target = filtered[i];
+            eff_from_caller = 1;
+        } else if (starts_with(filtered[i], "--target=")) {
+            char *g = wrapper_win_gnu ? gnu_target_for(filtered[i] + 9) : NULL;
+            if (g) {
+                size_t gl = strlen(g);
+                char *full = (char *)malloc(gl + 10);
+                if (full) {
+                    memcpy(full, "--target=", 9);
+                    memcpy(full + 9, g, gl + 1);
+                    filtered[i] = full;
+                }
+                free(g);
+            }
+            eff_target = filtered[i] + 9;
+            eff_from_caller = 1;
+        }
+    }
+    int eff_win_gnu = eff_from_caller
+        ? (ends_with(eff_target, "-windows-gnu") || strstr(eff_target, "w64-mingw32") != NULL ||
+           strstr(eff_target, "windows-gnu") != NULL)
+        : ends_with(zig_target, "-windows-gnu");
+    if (eff_win_gnu)
         fi = windows_gnu_fixups(filtered, fi);
 
     /* ---- STEP 8(_zig-cc-common.sh:163-171): final mode + macOS
@@ -789,11 +881,24 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     int inject_mabi = inject_target && !has_mabi &&
                       str_eq(ZIG_TARGET_ARCH, "powerpc64le");
 
+    /* windows-gnu: objects are linked by real mingw gcc, which has no UBSan
+     * runtime; zig cc without -O enables UBSan, gcc never does. */
+    int has_san = 0;
+    for (i = 0; i < fi; i++) {
+        const char *f = filtered[i];
+        if (starts_with(f, "-fsanitize=") || starts_with(f, "-fno-sanitize=") ||
+            starts_with(f, "-fsanitize-") || starts_with(f, "-fno-sanitize-")) {
+            has_san = 1;
+            break;
+        }
+    }
+    int inject_nosan = !has_san && eff_win_gnu;
+
     int n_msvc = 0;
     const char **msvc_args = msvc_libc_args((const char *const *)filtered, fi,
                                             zig_target_final, &n_msvc);
     int max_args = fi + n_sysroot_flags + n_force_load_extra + n_cxx_pre + n_cxx_post +
-                   n_msvc + 7;
+                   n_msvc + 10;
     const char **new_argv = (const char **)malloc(sizeof(char *) * (size_t)max_args);
     if (!new_argv || !msvc_args) {
         fprintf(stderr, "ERROR: %s: malloc failed\n", prog);
@@ -817,6 +922,8 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     }
     if (inject_mabi)
         new_argv[ni++] = "-mabi=ibmlongdouble";
+    if (inject_nosan)
+        new_argv[ni++] = "-fno-sanitize=undefined";
     for (i = 0; i < n_sysroot_flags; i++)
         new_argv[ni++] = sysroot_flags[i];
     for (i = 0; i < n_msvc; i++)
