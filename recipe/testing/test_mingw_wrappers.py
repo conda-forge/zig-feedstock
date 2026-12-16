@@ -6,6 +6,7 @@ checks the names that binutils_impl_win-64 owns are not shipped.
 """
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -158,6 +159,69 @@ def _check_ubsan(cc, td):
     return True
 
 
+def _run_sysroot(cc, td, args, sysroot):
+    env = dict(os.environ, ZIG_MINGW_SYSROOT=str(sysroot))
+    return subprocess.run([str(cc)] + args, cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S, env=env)
+
+
+def _sysroot_case(name, ok, detail="", reason=""):
+    tag = "FAIL " + reason if reason else "FAIL"
+    print("MINGW-WRAP sysroot %s: %s%s" % (name, "PASS" if ok else tag, " " + detail if detail and not ok else ""))
+    return ok
+
+
+def _check_sysroot(cc, td):
+    Path(td, "hello.c").write_text(C_SRC)
+    Path(td, "hello.o").write_bytes(b"")
+    fake = Path(td, "fake")
+    (fake / "usr" / "include").mkdir(parents=True)
+    (fake / "usr" / "lib").mkdir(parents=True)
+    (fake / "usr" / "include" / "_mingw.h").write_bytes(b"")
+    (fake / "usr" / "lib" / "crt2.o").write_bytes(b"")
+    results = []
+    p = _run_sysroot(cc, td, ["-c", "hello.c", "-o", "x.o"], Path(td, "nonexistent"))
+    results.append(_sysroot_case("missing", p.returncode != 0 and "ZIG_MINGW_SYSROOT" in p.stderr, p.stderr[:300]))
+    p = _run_sysroot(cc, td, ["-###", "-c", "hello.c", "--target=x86_64-unknown-windows"], fake)
+    out = p.stdout + p.stderr
+    bad = ["rc=%d" % p.returncode] if p.returncode else []
+    bad += ["missing %s" % t for t in ("x86_64-w64-windows-gnu", str(fake / "usr")) if t not in out]
+    bad += ["unexpected %s" % t for t in ("x86_64-unknown-windows", "windows-msvc", '"-faddrsig"') if t in out]
+    results.append(_sysroot_case("compile", not bad, out[:500], " ".join(bad)))
+    p = _run_sysroot(cc, td, ["-###", "-c", "hello.c", "-faddrsig"], fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and "-faddrsig" in out and "-fno-addrsig" not in out
+    results.append(_sysroot_case("addrsig-optin", ok, out[:500]))
+    link = ["-###", "hello.o", "-o", "hello.exe", "-Wl,--hash-size=31,--image-base=0x10000"]
+    link += ["-Xlinker", "--reduce-memory-overheads", "-lucrt", "-lmsvcrt"]
+    p = _run_sysroot(cc, td, link, fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and all(s in out for s in ("ld.lld", "-lucrt", "--image-base"))
+    ok = ok and "--hash-size" not in out and "--reduce-memory-overheads" not in out
+    results.append(_sysroot_case("link", ok, out[:500]))
+    base = ["-###", "hello.o", "-o", "hello.exe"]
+    p = _run_sysroot(cc, td, base + ["-Wl,--hash-size,31", "-lucrt"], fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and "ld.lld" in out and "--hash-size" not in out
+    results.append(_sysroot_case("hash-size-split", ok and "31" not in re.findall(r'"([^"]*)"', out), out[:500]))
+    p = _run_sysroot(cc, td, base + ["-Xlinker", "--hash-size", "-Xlinker", "31", "-lucrt"], fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and "ld.lld" in out and "--hash-size" not in out
+    results.append(_sysroot_case("hash-size-xlinker", ok and "31" not in re.findall(r'"([^"]*)"', out), out[:500]))
+    p = _run_sysroot(cc, td, base + ["-Wl,", "-lucrt"], fake)
+    out = p.stdout + p.stderr
+    results.append(_sysroot_case("empty-wl", p.returncode == 0 and "ld.lld" in out and "-Wl," not in out, out[:500]))
+    p = _run_sysroot(cc, td, base + ["-target"], fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and "ld.lld" in out and "-target" not in re.findall(r'"([^"]*)"', out)
+    results.append(_sysroot_case("trailing-target", ok, out[:500]))
+    p = _run_sysroot(cc, td, ["-c", "hello.c", "--target=i686-w64-mingw32"], fake)
+    results.append(_sysroot_case("arch", p.returncode != 0 and "x86_64 only" in p.stderr, p.stderr[:300]))
+    cxx = cc.parent / (PREFIX_NAME + "g++")
+    p = _run_sysroot(cxx, td, ["-c", "hello.c"], fake)
+    results.append(_sysroot_case("cxx", p.returncode != 0 and "C only" in p.stderr, p.stderr[:300]))
+    return all(results)
+
+
 def main():
     bindir = _bin_dir()
     if bindir is None:
@@ -168,13 +232,15 @@ def main():
         ok_link = _check_link("alias", bindir / (PREFIX_NAME + "gcc"), td, check_dynbase=True)
     with tempfile.TemporaryDirectory() as td:
         ok_ubsan = _check_ubsan(bindir / (PREFIX_NAME + "gcc"), td)
+    with tempfile.TemporaryDirectory() as td:
+        ok_sysroot = _check_sysroot(bindir / (PREFIX_NAME + "gcc"), td)
     triplet_cc = sorted(bindir.glob("*-windows-msvc-zig-cc"))
     if not triplet_cc:
         print("MINGW-WRAP env: FAIL no <triplet>-zig-cc in %s" % bindir)
         return 1
     with tempfile.TemporaryDirectory() as td:
         ok_env = _check_link("ZIG_WIN_ABI", triplet_cc[0], td, {"ZIG_WIN_ABI": "gnu"}, check_dynbase=True)
-    return 0 if (ok_names and ok_link and ok_ubsan and ok_env) else 1
+    return 0 if (ok_names and ok_link and ok_ubsan and ok_env and ok_sysroot) else 1
 
 
 if __name__ == "__main__":
