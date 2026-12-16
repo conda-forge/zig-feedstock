@@ -555,9 +555,218 @@ static const char **msvc_libc_args(const char *const *args, int n_args,
     return out;
 }
 
+/* ---- ZIG_MINGW_SYSROOT mode: windows-gnu C goes to LLVM clang + an m2w64
+ * sysroot instead of zig cc. ---- */
+
+/* Last caller target in the raw args, or NULL; a trailing -target is ignored. */
+static const char *raw_target(char *const *args, int n) {
+    int i;
+    const char *t = NULL;
+    for (i = 0; i < n; i++) {
+        if (str_eq(args[i], "-target")) {
+            if (i + 1 < n) t = args[++i];
+        } else if (starts_with(args[i], "--target=")) {
+            t = args[i] + 9;
+        }
+    }
+    return t;
+}
+
+/* Same verdict as the eff_win_gnu computation in run_cc, from the raw args. */
+static int raw_eff_win_gnu(char *const *args, int n) {
+    int wg = ends_with(zig_target, "-windows-gnu");
+    const char *t = raw_target(args, n);
+    if (!t)
+        return wg;
+    if (wg) {
+        char *g = gnu_target_for(t);
+        if (g) {
+            free(g);
+            return 1;
+        }
+    }
+    return ends_with(t, "-windows-gnu") || strstr(t, "w64-mingw32") != NULL ||
+           strstr(t, "windows-gnu") != NULL;
+}
+
+/* --hash-size[=N] / --reduce-memory-overheads over p[0..n); *tv = 1 when a value follows. */
+static int elem_is_hash(const char *p, size_t n, int *tv) {
+    *tv = n == 11 && memcmp(p, "--hash-size", 11) == 0;
+    return *tv || (n >= 12 && memcmp(p, "--hash-size=", 12) == 0) ||
+           (n == 25 && memcmp(p, "--reduce-memory-overheads", 25) == 0);
+}
+
+static int is_hash_or_rmo(const char *s, int *tv) {
+    return elem_is_hash(s, strlen(s), tv);
+}
+
+/* -Wl,a,b list minus the elements above and empty ones: malloc'd rebuilt arg,
+ * or NULL with *drop = 1 when nothing is left (or NULL, *drop = 0: not -Wl,). */
+static char *wl_strip_hash(const char *arg, int *drop) {
+    const char *p;
+    char *out, *w;
+    int kept = 0, skip_val = 0;
+    *drop = 0;
+    if (!starts_with(arg, "-Wl,"))
+        return NULL;
+    out = (char *)malloc(strlen(arg) + 1);
+    if (!out) {
+        fprintf(stderr, "zig-cc: out of memory\n");
+        exit(1);
+    }
+    memcpy(out, arg, 4);
+    w = out + 4;
+    for (p = arg + 4;;) {
+        const char *e = strchr(p, ',');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        int tv = 0, skip = skip_val;
+        skip_val = 0;
+        if (!skip && n && elem_is_hash(p, n, &tv)) {
+            skip = 1;
+            skip_val = tv;
+        }
+        if (!skip && n) {
+            if (kept++)
+                *w++ = ',';
+            memcpy(w, p, n);
+            w += n;
+        }
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    *w = '\0';
+    if (!kept) {
+        free(out);
+        *drop = 1;
+        return NULL;
+    }
+    return out;
+}
+
+/* ZIG_MINGW_CLANG, else an executable clang beside the wrapper or in
+ * $CONDA_PREFIX/bin; NULL when none. Static storage. */
+static const char *sysroot_clang(void) {
+    static char buf[PATH_MAX];
+    char self[PATH_MAX];
+    const char *env = getenv("ZIG_MINGW_CLANG"), *cp;
+    char *slash;
+    int n;
+    if (env && *env)
+        return env;
+    if (zig_self_path(self, sizeof self) == 0 && (slash = strrchr(self, '/')) != NULL) {
+        *slash = '\0';
+        n = snprintf(buf, sizeof buf, "%s/clang", self);
+        if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+            return buf;
+    }
+    cp = getenv("CONDA_PREFIX");
+    if (cp && *cp) {
+        n = snprintf(buf, sizeof buf, "%s/bin/clang", cp);
+        if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+            return buf;
+    }
+    return NULL;
+}
+
+static int sysroot_check_file(const char *root, const char *rel) {
+    char path[PATH_MAX + 64];
+    int n = snprintf(path, sizeof path, "%s%s", root, rel);
+    if (n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0)
+        return 1;
+    fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT=%s: missing %s%s\n", root, root, rel);
+    return 0;
+}
+
+/* Returns -1 when sysroot mode does not apply, else the exit code (exec does
+ * not return on success). */
+static int run_mingw_sysroot(int mode_is_cxx, int argc, char *argv[]) {
+    const char *root = getenv("ZIG_MINGW_SYSROOT");
+    const char *clang, *tgt, *dash;
+    char **out, *sr;
+    size_t srlen;
+    int i, n = 0;
+
+    if (!root || !*root || !raw_eff_win_gnu(argv + 1, argc - 1))
+        return -1;
+    if (mode_is_cxx) {
+        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports C only (no C++ runtime in the sysroot)\n");
+        return 1;
+    }
+    tgt = raw_target(argv + 1, argc - 1);
+    if (tgt) {
+        dash = strchr(tgt, '-');
+        if ((dash ? (size_t)(dash - tgt) : strlen(tgt)) != 6 || strncmp(tgt, "x86_64", 6) != 0) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports x86_64 only (got %s)\n", tgt);
+            return 1;
+        }
+    }
+    if (!sysroot_check_file(root, "/usr/include/_mingw.h") ||
+        !sysroot_check_file(root, "/usr/lib/crt2.o"))
+        return 1;
+    clang = sysroot_clang();
+    if (!clang) {
+        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode needs clang next to the wrapper or ZIG_MINGW_CLANG\n");
+        return 1;
+    }
+    srlen = strlen("--sysroot=") + strlen(root) + strlen("/usr") + 1;
+    sr = (char *)malloc(srlen);
+    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 6));
+    if (!sr || !out) {
+        fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+        return 1;
+    }
+    snprintf(sr, srlen, "--sysroot=%s/usr", root);
+    out[n++] = (char *)clang;
+    out[n++] = (char *)"--target=x86_64-w64-mingw32";
+    out[n++] = sr;
+    out[n++] = (char *)"-fuse-ld=lld";
+    /* GNU ld keeps .llvm_addrsig and yields an unloadable exe; behave like gcc */
+    for (i = 1; i < argc; i++)
+        if (str_eq(argv[i], "-faddrsig") || str_eq(argv[i], "-fno-addrsig"))
+            break;
+    if (i == argc)
+        out[n++] = (char *)"-fno-addrsig";
+    for (i = 1; i < argc; i++) {
+        char *s = argv[i], *r;
+        int tv = 0, drop = 0;
+        if (str_eq(s, "-target")) {
+            if (i + 1 < argc)
+                i++;
+            continue;
+        }
+        if (starts_with(s, "-target=") || starts_with(s, "--target="))
+            continue;
+        if (str_eq(s, "-Xlinker") && i + 1 < argc && is_hash_or_rmo(argv[i + 1], &tv)) {
+            if (tv && i + 3 < argc && str_eq(argv[i + 2], "-Xlinker"))
+                i += 2;
+            i++;
+            continue;
+        }
+        if ((r = wl_strip_hash(s, &drop)) != NULL)
+            s = r;
+        else if (drop)
+            continue;
+        out[n++] = s;
+    }
+    out[n] = NULL;
+    if (strchr(clang, '/'))
+        execv(clang, out);
+    else
+        execvp(clang, out);
+    fprintf(stderr, "zig-cc: cannot exec %s: %s\n", clang, strerror(errno));
+    return 127;
+}
+
 static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
                   int argc, char *argv[]) {
     int i;
+
+    {
+        int sr = run_mingw_sysroot(mode_is_cxx, argc, argv);
+        if (sr >= 0)
+            return sr;
+    }
 
     const char *conda_prefix = getenv("CONDA_PREFIX");
 

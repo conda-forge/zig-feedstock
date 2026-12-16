@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17083
+  build_number: 17084
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -678,6 +678,9 @@ outputs:
           then:
             - msvc-headers-libs
             - winsdk
+            # ZIG_MINGW_SYSROOT mode execs clang + lld (zig-cc-unix.c)
+            - clang ${{ llvm_version }}.*
+            - lld ${{ llvm_version }}.*
       run_exports:
         strong:
           - if: xc_lnx and not xc_s390x
