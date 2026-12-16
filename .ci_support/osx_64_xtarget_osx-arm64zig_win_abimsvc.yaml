@@ -11,11 +11,16 @@ channel_targets:
 libxml2_devel:
 - '2.15'
 macos_machine:
-- arm64-apple-darwin20.0.0
+- x86_64-apple-darwin13.4.0
 target_platform:
-- osx-arm64
-xtarget_:
 - osx-64
+xtarget_:
+- osx-arm64
+zig_win_abi:
+- msvc
+zip_keys:
+- - xtarget_
+  - zig_win_abi
 zlib:
 - '1'
 zstd:
