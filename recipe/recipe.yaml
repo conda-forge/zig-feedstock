@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17084
+  build_number: 17085
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -55,6 +55,9 @@ context:
   xc_unix_w64:   ${{ xc_w64 and build_platform == target_platform and build_platform in ["linux-64", "linux-aarch64", "osx-arm64"] }}
 
   xc_host_valid: ${{ target_platform not in ['linux-ppc64le', 'linux-riscv64', 'linux-s390x', 'win-32'] }}
+  xc_gnu:        ${{ zig_win_abi == "gnu" }}
+  xc_msvc_w64:   ${{ xc_unix_w64 and not xc_gnu }}
+
   xc_valid:      ${{ (xc_lnx or xc_osx or xc_nlo or xc_unix_w64) and xc_host_valid }}
 
   # Silly shortcuts
@@ -313,7 +316,7 @@ outputs:
   - package:
       name: zig_impl_${{ xtarget_ }}
     build:
-      skip: not (is_native or is_cross_target)
+      skip: xc_gnu or not (is_native or is_cross_target)
       dynamic_linking:
         rpath_allowlist:
           - if: osx
@@ -610,12 +613,15 @@ outputs:
   - package:
       name: zig_${{ xtarget_ }}
     build:
-      skip: not (is_native or is_cross_compiler or is_cross_target)
-      string: ${{ "msvc_" if xc_unix_w64 else "" }}${{ hash }}_${{ snapshot | replace("+", "_") }}_${{ build_number }}
+      skip: (xc_gnu and not xc_unix_w64) or not (is_native or is_cross_compiler or is_cross_target)
+      variant:
+        down_prioritize_variant: ${{ 1 if xc_gnu else 0 }}
+      string: ${{ "gnu_" if xc_gnu else "msvc_" if xc_unix_w64 else "" }}${{ hash }}_${{ snapshot | replace("+", "_") }}_${{ build_number }}
       script:
         file: install_zig_activation.py
         env:
           ZIG_TRIPLET: ${{ zig_triplet }}
+          ZIG_FEEDSTOCK_WIN_ABI: ${{ zig_win_abi }}
           CONDA_TRIPLET: ${{ conda_triplet }}
           CROSS_COMPILER: ${{ is_cross_compiler }}
           SHIM_RUNS_ON_TARGET: ${{ shim_runs_on_target }}
@@ -673,12 +679,14 @@ outputs:
             - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
             - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
             - mingw-w64-ucrt-x86_64-winpthreads-git
-        # unix-hosted win-64 targets the msvc ABI (headers/libs fetched via CONDA_BUILD_WINSDK)
-        - if: xc_unix_w64
+        # unix-hosted win-64: msvc ABI (headers/libs fetched via CONDA_BUILD_WINSDK)
+        - if: xc_msvc_w64
           then:
             - msvc-headers-libs
             - winsdk
-            # ZIG_MINGW_SYSROOT mode execs clang + lld (zig-cc-unix.c)
+        # ZIG_MINGW_SYSROOT mode execs clang + lld (zig-cc-unix.c)
+        - if: xc_unix_w64
+          then:
             - clang ${{ llvm_version }}.*
             - lld ${{ llvm_version }}.*
       run_exports:
@@ -691,10 +699,12 @@ outputs:
             then:
               - libstdcxx >=${{ mingw_gcc_version }}
               - libgcc >=${{ mingw_gcc_version }}
-          - if: xc_unix_w64
+          - if: xc_msvc_w64
             then:
               - vc >=14.2
               - vc14_runtime >=14.29.30139
+          - if: xc_unix_w64
+            then:
               - ucrt >=10.0.20348.0
           # zig c++ links the consumer's HOST libc++.1.dylib (Lld.zig-prefer-shared-libcxx.patch)
           - if: xc_osx
@@ -748,10 +758,12 @@ outputs:
                 - if: (xc_lnx or (xc_unix_w64 and linux)) and is_cross_compiler
                   then:
                     - share/zig/cxx-overlay/${{ xc_build_triplet }}/sys/single_threaded.h
-                - if: xc_unix_w64
+                - if: xc_msvc_w64
                   then:
                     - etc/conda/activate.d/zig_msvc_libc.sh
                     - etc/conda/deactivate.d/zig_msvc_libc.sh
+                - if: xc_unix_w64
+                  then:
                     - bin/x86_64-w64-mingw32-gcc
                     - bin/x86_64-w64-mingw32-g++
                     - bin/x86_64-w64-mingw32-cc
@@ -840,13 +852,13 @@ outputs:
               env:
                 CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
               content:
-                - if: xc_unix_w64
+                - if: xc_msvc_w64
                   then:
                     - . "$PREFIX/etc/conda/activate.d/zig_activate.sh"
                     - . "$PREFIX/etc/conda/activate.d/zig_msvc_libc.sh"
                     - python testing/test_msvc_cross.py
                   else:
-                    - echo "SKIP msvc cross link probe (not unix-hosted win-64)"
+                    - echo "SKIP msvc cross link probe (not unix-hosted msvc win-64)"
             files:
               recipe:
                 - testing/test_msvc_cross.py
@@ -864,7 +876,13 @@ outputs:
                 - if: xc_unix_w64
                   then:
                     - python testing/test_mingw_wrappers.py
-                  else:
+                - if: xc_gnu
+                  then:
+                    - test ! -e "$PREFIX/etc/conda/activate.d/zig_msvc_libc.sh"
+                    - test ! -e "$PREFIX/conda-meta/winsdk-"*.json
+                    - test ! -e "$PREFIX/conda-meta/msvc-headers-libs-"*.json
+                - if: not xc_unix_w64
+                  then:
                     - echo "SKIP mingw wrapper probe (not unix-hosted win-64)"
             files:
               recipe:

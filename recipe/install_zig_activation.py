@@ -363,7 +363,9 @@ def install_activation_scripts(
     else:
         _install_template(scripts_dir / "activate.sh", activate_dir / "zig_activate.sh", replacements)
         _install_template(scripts_dir / "deactivate.sh", deactivate_dir / "zig_deactivate.sh", replacements)
-        if zig_triplet.endswith("-windows-msvc"):
+        # gnu variant has no winsdk/msvc-headers-libs: skip the msvc libc hook.
+        is_gnu_variant = os.environ.get("ZIG_FEEDSTOCK_WIN_ABI") == "gnu"
+        if zig_triplet.endswith("-windows-msvc") and not is_gnu_variant:
             _install_template(scripts_dir / "zig_msvc_libc.sh", activate_dir / "zig_msvc_libc.sh", replacements)
             _install_template(scripts_dir / "zig_msvc_libc_deactivate.sh", deactivate_dir / "zig_msvc_libc.sh", replacements)
 
