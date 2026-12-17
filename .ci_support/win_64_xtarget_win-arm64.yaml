@@ -18,6 +18,11 @@ target_platform:
 - win-64
 xtarget_:
 - win-arm64
+zig_win_abi:
+- msvc
+zip_keys:
+- - xtarget_
+  - zig_win_abi
 zlib:
 - '1'
 zstd:
