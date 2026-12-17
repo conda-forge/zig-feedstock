@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17085
+  build_number: 17086
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -12,6 +12,7 @@ context:
   snapshot_ref: "1708"
   build_ref: "17080"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
+  zig_impl_run_pin: ' ${{ bootstrap_version }}.* *_${{ snapshot_ref }}_*'  # bracket-free: libmamba misparses
 
   # This can change with upstream versions (although not too likely)
   zig_glibc: ${{ "2.27" if xtarget_ == "linux-riscv64" else c_stdlib_version | default("2.17") }}
@@ -656,7 +657,7 @@ outputs:
         # See recipe/NOTES.md 2.6.
         - if: is_cross_compiler
           then:
-            - zig_impl_${{ xc_build_platform }}${{ zig_impl_pin }}
+            - zig_impl_${{ xc_build_platform }}${{ zig_impl_run_pin }}
           else:
             - ${{ pin_subpackage("zig_impl_" ~ xtarget_, exact=True) }}
         - if: xc_ppc64le
@@ -872,6 +873,7 @@ outputs:
           - script:
               env:
                 CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                ZIG_TEST_GNU_VARIANT: ${{ "1" if xc_gnu else "" }}
               content:
                 - if: xc_unix_w64
                   then:

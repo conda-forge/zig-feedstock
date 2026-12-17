@@ -222,6 +222,19 @@ def _check_sysroot(cc, td):
     return all(results)
 
 
+def _check_baked_gnu(cc, td):
+    Path(td, "t.c").write_text(C_SRC)
+    env = {k: v for k, v in os.environ.items() if k != "ZIG_WIN_ABI"}
+    proc = subprocess.run([str(cc), "-###", "-c", "t.c"], cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S, env=env)
+    out = proc.stdout + proc.stderr
+    if proc.returncode != 0 or "windows-gnu" not in out or "windows-msvc" in out:
+        print("MINGW-WRAP baked-gnu: FAIL rc=%d" % proc.returncode)
+        print("\n".join(out.splitlines()[:STDERR_LINES]))
+        return False
+    print("MINGW-WRAP baked-gnu: PASS <triplet>-zig-cc targets windows-gnu")
+    return True
+
+
 def main():
     bindir = _bin_dir()
     if bindir is None:
@@ -240,7 +253,11 @@ def main():
         return 1
     with tempfile.TemporaryDirectory() as td:
         ok_env = _check_link("ZIG_WIN_ABI", triplet_cc[0], td, {"ZIG_WIN_ABI": "gnu"}, check_dynbase=True)
-    return 0 if (ok_names and ok_link and ok_ubsan and ok_env and ok_sysroot) else 1
+    ok_baked = True
+    if os.environ.get("ZIG_TEST_GNU_VARIANT"):
+        with tempfile.TemporaryDirectory() as td:
+            ok_baked = _check_baked_gnu(triplet_cc[0], td)
+    return 0 if (ok_names and ok_link and ok_ubsan and ok_env and ok_sysroot and ok_baked) else 1
 
 
 if __name__ == "__main__":

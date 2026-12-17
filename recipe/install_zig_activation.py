@@ -392,6 +392,9 @@ def install_zig_cc_wrappers(
     # lld-link regression (undefined WinMain) from rewriting it to gnu.
     if cc_target.startswith("aarch64-"):
         cc_target = cc_target.replace("-windows-msvc", "-windows-gnu")
+    # gnu variant ships no msvc libs: bake gnu into the <triplet>-zig-* wrappers too.
+    if os.environ.get("ZIG_FEEDSTOCK_WIN_ABI") == "gnu":
+        cc_target = cc_target.replace("-windows-msvc", "-windows-gnu")
     zig_bin = _find_zig_bin(conda_triplet, is_nonunix=is_nonunix)
 
     # Architecture prefix for sysroot detection (e.g. x86_64 from x86_64-linux-gnu.2.17)
