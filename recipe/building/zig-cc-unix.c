@@ -644,26 +644,51 @@ static char *wl_strip_hash(const char *arg, int *drop) {
     return out;
 }
 
-/* ZIG_MINGW_CLANG, else an executable clang beside the wrapper or in
+/* ZIG_MINGW_LD, else an executable ld.lld beside the wrapper or in
  * $CONDA_PREFIX/bin; NULL when none. Static storage. */
-static const char *sysroot_clang(void) {
+static const char *sysroot_ld(void) {
     static char buf[PATH_MAX];
     char self[PATH_MAX];
-    const char *env = getenv("ZIG_MINGW_CLANG"), *cp;
+    const char *env = getenv("ZIG_MINGW_LD"), *cp;
     char *slash;
     int n;
     if (env && *env)
         return env;
     if (zig_self_path(self, sizeof self) == 0 && (slash = strrchr(self, '/')) != NULL) {
         *slash = '\0';
-        n = snprintf(buf, sizeof buf, "%s/clang", self);
+        n = snprintf(buf, sizeof buf, "%s/ld.lld", self);
         if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
             return buf;
     }
     cp = getenv("CONDA_PREFIX");
     if (cp && *cp) {
-        n = snprintf(buf, sizeof buf, "%s/bin/clang", cp);
+        n = snprintf(buf, sizeof buf, "%s/bin/ld.lld", cp);
         if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+            return buf;
+    }
+    return NULL;
+}
+
+/* zig lib dir (<prefix>/lib/zig) holding include/, found from the wrapper dir
+ * or $CONDA_PREFIX; used as clang's -resource-dir. NULL when none. */
+static const char *sysroot_zig_lib(void) {
+    static char buf[PATH_MAX], inc[PATH_MAX + 16];
+    char self[PATH_MAX];
+    const char *cp;
+    char *slash;
+    int n, m;
+    if (zig_self_path(self, sizeof self) == 0 && (slash = strrchr(self, '/')) != NULL) {
+        *slash = '\0';
+        n = snprintf(buf, sizeof buf, "%s/../lib/zig", self);
+        m = snprintf(inc, sizeof inc, "%s/include", buf);
+        if (n > 0 && (size_t)n < sizeof buf && m > 0 && (size_t)m < sizeof inc && access(inc, R_OK) == 0)
+            return buf;
+    }
+    cp = getenv("CONDA_PREFIX");
+    if (cp && *cp) {
+        n = snprintf(buf, sizeof buf, "%s/lib/zig", cp);
+        m = snprintf(inc, sizeof inc, "%s/include", buf);
+        if (n > 0 && (size_t)n < sizeof buf && m > 0 && (size_t)m < sizeof inc && access(inc, R_OK) == 0)
             return buf;
     }
     return NULL;
@@ -678,12 +703,64 @@ static int sysroot_check_file(const char *root, const char *rel) {
     return 0;
 }
 
+/* "-L<root>/../../lib/gcc/x86_64-w64-mingw32/<highest version>" with the two
+ * parents trimmed from root (<win>/Library/x86_64-w64-mingw32/sysroot); libgcc*.a
+ * lives outside the sysroot. malloc'd; NULL when no such dir exists. */
+static char *sysroot_gcc_lflag(const char *root) {
+    static const char sub[] = "/lib/gcc/x86_64-w64-mingw32";
+    char base[PATH_MAX], best[256] = "", *flag, *s;
+    struct dirent *e;
+    DIR *d;
+    size_t len = strlen(root);
+    int k;
+    if (len >= sizeof base - sizeof sub)
+        return NULL;
+    memcpy(base, root, len + 1);
+    for (k = 0; k < 2; k++) {
+        while (len > 1 && base[len - 1] == '/')
+            base[--len] = '\0';
+        if ((s = strrchr(base, '/')) == NULL || s == base)
+            return NULL;
+        *s = '\0';
+        len = (size_t)(s - base);
+    }
+    memcpy(base + len, sub, sizeof sub);
+    if ((d = opendir(base)) == NULL)
+        return NULL;
+    while ((e = readdir(d)) != NULL) {
+        const char *v = e->d_name;
+        size_t vl = strlen(v);
+        if (!vl || v[0] == '.' || strspn(v, "0123456789.") != vl || vl >= sizeof best)
+            continue;
+        if (!best[0] || version_cmp(v, best) > 0)
+            memcpy(best, v, vl + 1);
+    }
+    closedir(d);
+    if (!best[0])
+        return NULL;
+    flag = (char *)malloc(strlen(base) + strlen(best) + 4);
+    if (flag)
+        sprintf(flag, "-L%s/%s", base, best);
+    return flag;
+}
+
+/* 1 when the args compile/preprocess only (no link step). */
+static int args_no_link(char *const *args, int n) {
+    int i;
+    for (i = 0; i < n; i++)
+        if (str_eq(args[i], "-c") || str_eq(args[i], "-S") || str_eq(args[i], "-E") ||
+            str_eq(args[i], "-M") || str_eq(args[i], "-MM"))
+            return 1;
+    return 0;
+}
+
 /* Returns -1 when sysroot mode does not apply, else the exit code (exec does
  * not return on success). */
-static int run_mingw_sysroot(int mode_is_cxx, int argc, char *argv[]) {
+static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, char *argv[]) {
     const char *root = getenv("ZIG_MINGW_SYSROOT");
-    const char *clang, *tgt, *dash;
-    char **out, *sr;
+    const char *ext = getenv("ZIG_MINGW_CLANG");
+    const char *clang, *tgt, *dash, *libdir = NULL, *ld = NULL;
+    char **out, *sr, *ldarg = NULL, *gl;
     size_t srlen;
     int i, n = 0;
 
@@ -704,23 +781,45 @@ static int run_mingw_sysroot(int mode_is_cxx, int argc, char *argv[]) {
     if (!sysroot_check_file(root, "/usr/include/_mingw.h") ||
         !sysroot_check_file(root, "/usr/lib/crt2.o"))
         return 1;
-    clang = sysroot_clang();
-    if (!clang) {
-        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode needs clang next to the wrapper or ZIG_MINGW_CLANG\n");
-        return 1;
+    if (ext && *ext) {
+        clang = ext;
+    } else {
+        clang = zig_bin;
+        libdir = sysroot_zig_lib();
+        ld = sysroot_ld();
+        if (!libdir) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode: lib/zig/include not found next to the wrapper or in CONDA_PREFIX\n");
+            return 1;
+        }
+        if (!ld) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode needs ld.lld next to the wrapper or ZIG_MINGW_LD\n");
+            return 1;
+        }
     }
     srlen = strlen("--sysroot=") + strlen(root) + strlen("/usr") + 1;
     sr = (char *)malloc(srlen);
-    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 6));
-    if (!sr || !out) {
+    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 12));
+    if (ld)
+        ldarg = (char *)malloc(strlen("--ld-path=") + strlen(ld) + 1);
+    if (!sr || !out || (ld && !ldarg)) {
         fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
         return 1;
     }
     snprintf(sr, srlen, "--sysroot=%s/usr", root);
     out[n++] = (char *)clang;
+    if (!(ext && *ext))
+        out[n++] = (char *)"clang";
     out[n++] = (char *)"--target=x86_64-w64-mingw32";
     out[n++] = sr;
+    if (libdir) {
+        out[n++] = (char *)"-resource-dir";
+        out[n++] = (char *)libdir;
+    }
     out[n++] = (char *)"-fuse-ld=lld";
+    if (ldarg) {
+        sprintf(ldarg, "--ld-path=%s", ld);
+        out[n++] = ldarg;
+    }
     /* GNU ld keeps .llvm_addrsig and yields an unloadable exe; behave like gcc */
     for (i = 1; i < argc; i++)
         if (str_eq(argv[i], "-faddrsig") || str_eq(argv[i], "-fno-addrsig"))
@@ -749,6 +848,9 @@ static int run_mingw_sysroot(int mode_is_cxx, int argc, char *argv[]) {
             continue;
         out[n++] = s;
     }
+    /* after caller args so their -L wins */
+    if (!args_no_link(argv + 1, argc - 1) && (gl = sysroot_gcc_lflag(root)) != NULL)
+        out[n++] = gl;
     out[n] = NULL;
     if (strchr(clang, '/'))
         execv(clang, out);
@@ -763,7 +865,7 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     int i;
 
     {
-        int sr = run_mingw_sysroot(mode_is_cxx, argc, argv);
+        int sr = run_mingw_sysroot(zig_bin, mode_is_cxx, argc, argv);
         if (sr >= 0)
             return sr;
     }
