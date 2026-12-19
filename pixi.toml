@@ -101,6 +101,15 @@ description = "Debug zig-feedstock with variant linux_64_xtarget_win-64zig_win_a
 [feature.build.tasks."inspect-linux_64_xtarget_win-64zig_win_abimsvc"]
 cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/linux_64_xtarget_win-64zig_win_abimsvc.yaml"
 description = "List contents of zig-feedstock packages built for variant linux_64_xtarget_win-64zig_win_abimsvc"
+[feature.build.tasks."build-linux_64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build build --recipe recipe -m .ci_support/linux_64_xtarget_win-arm64zig_win_abignu.yaml --target-platform linux-64"
+description = "Build zig-feedstock with variant linux_64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."debug-linux_64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build debug setup --recipe recipe -m .ci_support/linux_64_xtarget_win-arm64zig_win_abignu.yaml --target-platform linux-64"
+description = "Debug zig-feedstock with variant linux_64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."inspect-linux_64_xtarget_win-arm64zig_win_abignu"]
+cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/linux_64_xtarget_win-arm64zig_win_abignu.yaml"
+description = "List contents of zig-feedstock packages built for variant linux_64_xtarget_win-arm64zig_win_abignu"
 [feature.build.tasks."build-linux_aarch64_xtarget_linux-64zig_win_abimsvc"]
 cmd = "rattler-build build --recipe recipe -m .ci_support/linux_aarch64_xtarget_linux-64zig_win_abimsvc.yaml --target-platform linux-aarch64"
 description = "Build zig-feedstock with variant linux_aarch64_xtarget_linux-64zig_win_abimsvc directly (without setup scripts)"
@@ -164,6 +173,15 @@ description = "Debug zig-feedstock with variant linux_aarch64_xtarget_win-64zig_
 [feature.build.tasks."inspect-linux_aarch64_xtarget_win-64zig_win_abimsvc"]
 cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/linux_aarch64_xtarget_win-64zig_win_abimsvc.yaml"
 description = "List contents of zig-feedstock packages built for variant linux_aarch64_xtarget_win-64zig_win_abimsvc"
+[feature.build.tasks."build-linux_aarch64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build build --recipe recipe -m .ci_support/linux_aarch64_xtarget_win-arm64zig_win_abignu.yaml --target-platform linux-aarch64"
+description = "Build zig-feedstock with variant linux_aarch64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."debug-linux_aarch64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build debug setup --recipe recipe -m .ci_support/linux_aarch64_xtarget_win-arm64zig_win_abignu.yaml --target-platform linux-aarch64"
+description = "Debug zig-feedstock with variant linux_aarch64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."inspect-linux_aarch64_xtarget_win-arm64zig_win_abignu"]
+cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/linux_aarch64_xtarget_win-arm64zig_win_abignu.yaml"
+description = "List contents of zig-feedstock packages built for variant linux_aarch64_xtarget_win-arm64zig_win_abignu"
 [feature.build.tasks."build-linux_ppc64le_xtarget_linux-ppc64lezig_win_abimsvc"]
 cmd = "rattler-build build --recipe recipe -m .ci_support/linux_ppc64le_xtarget_linux-ppc64lezig_win_abimsvc.yaml --target-platform linux-ppc64le"
 description = "Build zig-feedstock with variant linux_ppc64le_xtarget_linux-ppc64lezig_win_abimsvc directly (without setup scripts)"
@@ -236,6 +254,15 @@ description = "Debug zig-feedstock with variant osx_arm64_xtarget_win-64zig_win_
 [feature.build.tasks."inspect-osx_arm64_xtarget_win-64zig_win_abimsvc"]
 cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/osx_arm64_xtarget_win-64zig_win_abimsvc.yaml"
 description = "List contents of zig-feedstock packages built for variant osx_arm64_xtarget_win-64zig_win_abimsvc"
+[feature.build.tasks."build-osx_arm64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build build --recipe recipe -m .ci_support/osx_arm64_xtarget_win-arm64zig_win_abignu.yaml --target-platform osx-arm64"
+description = "Build zig-feedstock with variant osx_arm64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."debug-osx_arm64_xtarget_win-arm64zig_win_abignu"]
+cmd = "rattler-build debug setup --recipe recipe -m .ci_support/osx_arm64_xtarget_win-arm64zig_win_abignu.yaml --target-platform osx-arm64"
+description = "Debug zig-feedstock with variant osx_arm64_xtarget_win-arm64zig_win_abignu directly (without setup scripts)"
+[feature.build.tasks."inspect-osx_arm64_xtarget_win-arm64zig_win_abignu"]
+cmd = "inspect_artifacts --recipe-dir recipe -m .ci_support/osx_arm64_xtarget_win-arm64zig_win_abignu.yaml"
+description = "List contents of zig-feedstock packages built for variant osx_arm64_xtarget_win-arm64zig_win_abignu"
 [feature.build.tasks."build-win_64_xtarget_win-32"]
 cmd = "rattler-build build --recipe recipe -m .ci_support/win_64_xtarget_win-32.yaml --target-platform win-64"
 description = "Build zig-feedstock with variant win_64_xtarget_win-32 directly (without setup scripts)"
