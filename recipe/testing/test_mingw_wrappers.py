@@ -1,8 +1,8 @@
-"""Probe: unix-hosted win-64 x86_64-w64-mingw32-{gcc,...} aliases target x86_64-windows-gnu.
+"""Probe: unix-hosted win-64/win-arm64 <arch>-w64-mingw32-{gcc,...} aliases target <arch>-windows-gnu.
 
 Links hello.c with GNU-ld PE flags the wrapper must drop or tolerate, checks the
-PE magic and that vcruntime140.dll is NOT imported (proves the gnu ABI), and
-checks the names that binutils_impl_win-64 owns are not shipped.
+PE magic/machine and that vcruntime140.dll is NOT imported (proves the gnu ABI),
+and checks the binutils names are not shipped. Never executes the .exe.
 """
 
 import os
@@ -17,6 +17,8 @@ from pathlib import Path
 TIMEOUT_S = 900
 STDERR_LINES = 20
 DYNAMIC_BASE = 0x0040
+PE_MACHINE = {"x86_64": 0x8664, "aarch64": 0xAA64}
+ARCH = "x86_64"  # set in main() from the installed <arch>-pc-windows-msvc-zig-cc
 PREFIX_NAME = "x86_64-w64-mingw32-"
 PROVIDED = ("gcc", "g++", "cc", "c++", "cpp")
 ABSENT = ("ar", "ranlib", "windres", "dlltool", "objcopy")
@@ -70,21 +72,22 @@ def _check_names(bindir):
             ok = False
     for tool in ABSENT:
         if (bindir / (PREFIX_NAME + tool)).exists():
-            print("MINGW-WRAP names: FAIL %s%s must not ship (binutils_impl_win-64 owns it)" % (PREFIX_NAME, tool))
+            print("MINGW-WRAP names: FAIL %s%s must not ship (binutils name)" % (PREFIX_NAME, tool))
             ok = False
     if ok:
         print("MINGW-WRAP names: PASS")
     return ok
 
 
-def _dll_characteristics(exe):
+def _pe_header(exe):
+    """(Machine, DllCharacteristics), or None when not a PE image."""
     data = Path(exe).read_bytes()
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if data[pe : pe + 4] != b"PE\0\0":
         return None
     # optional header follows the 4-byte signature + 20-byte COFF header;
     # DllCharacteristics is at offset 70 for both PE32 and PE32+
-    return struct.unpack_from("<H", data, pe + 24 + 70)[0]
+    return struct.unpack_from("<H", data, pe + 4)[0], struct.unpack_from("<H", data, pe + 24 + 70)[0]
 
 
 def _check_link(label, cc, td, env_extra=None, check_dynbase=False):
@@ -102,10 +105,20 @@ def _check_link(label, cc, td, env_extra=None, check_dynbase=False):
     if magic != b"MZ":
         print("MINGW-WRAP %s pe: FAIL magic=%r" % (label, magic))
         return False
-    print("MINGW-WRAP %s pe: PASS" % label)
-    if check_dynbase:
-        dllc = _dll_characteristics(exe)
-        if dllc is None or dllc & DYNAMIC_BASE:
+    hdr = _pe_header(exe)
+    if hdr is None or hdr[0] != PE_MACHINE[ARCH]:
+        print("MINGW-WRAP %s pe: FAIL machine=%r (want 0x%04x)" % (label, hdr and hdr[0], PE_MACHINE[ARCH]))
+        return False
+    print("MINGW-WRAP %s pe: PASS machine 0x%04x" % (label, hdr[0]))
+    if check_dynbase and ARCH == "aarch64":
+        # --disable-dynamicbase must be dropped on arm64 (lld-link rejects /dynamicbase:no)
+        if not hdr[1] & DYNAMIC_BASE:
+            print("MINGW-WRAP %s dynamicbase: FAIL DllCharacteristics=0x%04x (arm64 needs bit 0x0040)" % (label, hdr[1]))
+            return False
+        print("MINGW-WRAP %s dynamicbase: PASS --disable-dynamicbase dropped, bit 0x0040 set" % label)
+    elif check_dynbase:
+        dllc = hdr[1]
+        if dllc & DYNAMIC_BASE:
             print("MINGW-WRAP %s dynamicbase: FAIL DllCharacteristics=%r (bit 0x0040 must be clear)" % (label, dllc))
             return False
         print("MINGW-WRAP %s dynamicbase: PASS bit 0x0040 clear (0x%04x)" % (label, dllc))
@@ -141,21 +154,21 @@ def _check_ubsan(cc, td):
     if UBSAN_MARK in plain:
         print("MINGW-WRAP ubsan: FAIL default compile references %r" % UBSAN_MARK)
         return False
-    explicit = _compile_obj(cc, td, ["--target=x86_64-windows-gnu"])
+    explicit = _compile_obj(cc, td, ["--target=%s-windows-gnu" % ARCH])
     if explicit is None:
         return False
     if UBSAN_MARK in explicit:
-        print("MINGW-WRAP ubsan: FAIL --target=x86_64-windows-gnu compile references %r" % UBSAN_MARK)
+        print("MINGW-WRAP ubsan: FAIL --target=%s-windows-gnu compile references %r" % (ARCH, UBSAN_MARK))
         return False
     Path(td, "ub.c").write_text(HDR_SRC)
-    bare = _compile_obj(cc, td, ["--target=x86_64-unknown-windows"])
+    bare = _compile_obj(cc, td, ["--target=%s-unknown-windows" % ARCH])
     if bare is None:
         return False
     if UBSAN_MARK in bare:
-        print("MINGW-WRAP ubsan: FAIL --target=x86_64-unknown-windows compile references %r" % UBSAN_MARK)
+        print("MINGW-WRAP ubsan: FAIL --target=%s-unknown-windows compile references %r" % (ARCH, UBSAN_MARK))
         return False
     print("MINGW-WRAP ubsan: PASS default has no ubsan refs; explicit -fsanitize=undefined does")
-    print("MINGW-WRAP abi-less target: PASS --target=x86_64-unknown-windows compiles windows.h, no ubsan refs")
+    print("MINGW-WRAP abi-less target: PASS --target=%s-unknown-windows compiles windows.h, no ubsan refs" % ARCH)
     return True
 
 
@@ -170,7 +183,20 @@ def _sysroot_case(name, ok, detail="", reason=""):
     return ok
 
 
+def _check_sysroot_rejected(cc, td):
+    """aarch64: sysroot mode must refuse (no conda-forge aarch64 mingw sysroot)."""
+    Path(td, "hello.c").write_text(C_SRC)
+    results = []
+    for name, args in (("default", []), ("explicit", ["--target=aarch64-w64-mingw32"])):
+        p = _run_sysroot(cc, td, ["-c", "hello.c", "-o", "x.o"] + args, Path(td, "nonexistent"))
+        ok = p.returncode != 0 and "aarch64 sysroot mode is unsupported" in p.stderr
+        results.append(_sysroot_case("aarch64-rejected-" + name, ok, p.stderr[:300]))
+    return all(results)
+
+
 def _check_sysroot(cc, td):
+    if ARCH == "aarch64":
+        return _check_sysroot_rejected(cc, td)
     Path(td, "hello.c").write_text(C_SRC)
     Path(td, "hello.o").write_bytes(b"")
     fake = Path(td, "win", "Library", "x86_64-w64-mingw32", "sysroot")
@@ -269,10 +295,21 @@ def _check_baked_gnu(cc, td):
 
 
 def main():
+    global ARCH, PREFIX_NAME
     bindir = _bin_dir()
     if bindir is None:
         print("MINGW-WRAP: FAIL neither PREFIX nor CONDA_PREFIX set")
         return 1
+    triplet_cc = sorted(bindir.glob("*-pc-windows-msvc-zig-cc"))
+    if not triplet_cc:
+        print("MINGW-WRAP env: FAIL no <triplet>-zig-cc in %s" % bindir)
+        return 1
+    ARCH = triplet_cc[0].name.split("-", 1)[0]
+    if ARCH not in PE_MACHINE:
+        print("MINGW-WRAP env: FAIL unknown arch %r" % ARCH)
+        return 1
+    PREFIX_NAME = "%s-w64-mingw32-" % ARCH
+    print("MINGW-WRAP arch: %s" % ARCH)
     ok_names = _check_names(bindir)
     with tempfile.TemporaryDirectory() as td:
         ok_link = _check_link("alias", bindir / (PREFIX_NAME + "gcc"), td, check_dynbase=True)
@@ -280,10 +317,6 @@ def main():
         ok_ubsan = _check_ubsan(bindir / (PREFIX_NAME + "gcc"), td)
     with tempfile.TemporaryDirectory() as td:
         ok_sysroot = _check_sysroot(bindir / (PREFIX_NAME + "gcc"), td)
-    triplet_cc = sorted(bindir.glob("*-windows-msvc-zig-cc"))
-    if not triplet_cc:
-        print("MINGW-WRAP env: FAIL no <triplet>-zig-cc in %s" % bindir)
-        return 1
     with tempfile.TemporaryDirectory() as td:
         ok_env = _check_link("ZIG_WIN_ABI", triplet_cc[0], td, {"ZIG_WIN_ABI": "gnu"}, check_dynbase=True)
     ok_baked = True

@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17087
+  build_number: 17088
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -58,8 +58,12 @@ context:
   xc_host_valid: ${{ target_platform not in ['linux-ppc64le', 'linux-riscv64', 'linux-s390x', 'win-32'] }}
   xc_gnu:        ${{ zig_win_abi == "gnu" }}
   xc_msvc_w64:   ${{ xc_unix_w64 and not xc_gnu }}
+  # unix-hosted win-arm64 target, gnu ABI only
+  xc_unix_warm64: ${{ xc_warm64 and xc_gnu and build_platform == target_platform and build_platform in ["linux-64", "linux-aarch64", "osx-arm64"] }}
+  xc_unix_win:   ${{ xc_unix_w64 or xc_unix_warm64 }}
+  xc_mingw_alias: ${{ "aarch64-w64-mingw32" if xc_warm64 else "x86_64-w64-mingw32" }}
 
-  xc_valid:      ${{ (xc_lnx or xc_osx or xc_nlo or xc_unix_w64) and xc_host_valid }}
+  xc_valid:      ${{ (xc_lnx or xc_osx or xc_nlo or xc_unix_win) and xc_host_valid }}
 
   # Silly shortcuts
   exe:     ${{ ".exe" if not unix else "" }}
@@ -107,6 +111,7 @@ context:
       "x86_64-apple-darwin13.4.0"              if xc_o64                              else
       "arm64-apple-darwin20.0.0"               if xc_oarm64                           else
       "x86_64-pc-windows-msvc"                 if xc_unix_w64                          else
+      "aarch64-pc-windows-msvc"                if xc_unix_warm64                       else
       "x86_64-w64-mingw32"                     if xc_w64                              else
       "aarch64-w64-mingw32"                    if xc_warm64                           else
       "i686-w64-mingw32"                       if xc_win32                            else
@@ -614,7 +619,7 @@ outputs:
   - package:
       name: zig_${{ xtarget_ }}
     build:
-      skip: (xc_gnu and not xc_unix_w64) or not (is_native or is_cross_compiler or is_cross_target)
+      skip: (xc_gnu and not xc_unix_win) or not (is_native or is_cross_compiler or is_cross_target)
       variant:
         down_prioritize_variant: ${{ 1 if xc_gnu else 0 }}
       string: ${{ "gnu_" if xc_gnu else "msvc_" if xc_unix_w64 else "" }}${{ hash }}_${{ snapshot | replace("+", "_") }}_${{ build_number }}
@@ -670,7 +675,7 @@ outputs:
           then:
             - libstdcxx-devel_${{ xtarget_ }} ${{ cxx_compiler_version }}.*
             - libgcc-devel_${{ xtarget_ }} ${{ cxx_compiler_version }}.*
-        - if: (xc_lnx or (xc_unix_w64 and linux)) and not xc_s390x and is_cross_compiler
+        - if: (xc_lnx or (xc_unix_win and linux)) and not xc_s390x and is_cross_compiler
           then:
             - libstdcxx-devel_${{ xc_build_platform }} ${{ cxx_compiler_version }}.*
             - libgcc-devel_${{ xc_build_platform }} ${{ cxx_compiler_version }}.*
@@ -686,7 +691,7 @@ outputs:
             - msvc-headers-libs
             - winsdk
         # ZIG_MINGW_SYSROOT mode execs `zig clang` + lld
-        - if: xc_unix_w64
+        - if: xc_unix_win
           then:
             - lld ${{ llvm_version }}.*
       run_exports:
@@ -703,6 +708,7 @@ outputs:
             then:
               - vc >=14.2
               - vc14_runtime >=14.29.30139
+          # x86_64 only: conda-forge has no win-arm64 ucrt
           - if: xc_unix_w64
             then:
               - ucrt >=10.0.20348.0
@@ -755,26 +761,26 @@ outputs:
                 - if: xc_lnx
                   then:
                     - share/zig/cxx-overlay/${{ conda_triplet }}/sys/single_threaded.h
-                - if: (xc_lnx or (xc_unix_w64 and linux)) and is_cross_compiler
+                - if: (xc_lnx or (xc_unix_win and linux)) and is_cross_compiler
                   then:
                     - share/zig/cxx-overlay/${{ xc_build_triplet }}/sys/single_threaded.h
                 - if: xc_msvc_w64
                   then:
                     - etc/conda/activate.d/zig_msvc_libc.sh
                     - etc/conda/deactivate.d/zig_msvc_libc.sh
-                - if: xc_unix_w64
+                - if: xc_unix_win
                   then:
-                    - bin/x86_64-w64-mingw32-gcc
-                    - bin/x86_64-w64-mingw32-g++
-                    - bin/x86_64-w64-mingw32-cc
-                    - bin/x86_64-w64-mingw32-c++
-                    - bin/x86_64-w64-mingw32-cpp
+                    - bin/${{ xc_mingw_alias }}-gcc
+                    - bin/${{ xc_mingw_alias }}-g++
+                    - bin/${{ xc_mingw_alias }}-cc
+                    - bin/${{ xc_mingw_alias }}-c++
+                    - bin/${{ xc_mingw_alias }}-cpp
                 # Post-install tests
                 - etc/conda/test-files/zig*
 
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 # Verify CONDA_ZIG_BUILD and CONDA_ZIG_HOST are set by activation
                 - if: unix
@@ -799,7 +805,7 @@ outputs:
                 - if: linux
                   then:
                     - export QEMU_LD_PREFIX="${PREFIX}/${{ conda_triplet }}/sysroot"
-                - if: not xc_unix_w64
+                - if: not xc_unix_win
                   then:
                     - ${{ "export" if unix else "set" }} PYTHONIOENCODING=utf-8 && python testing/test_zig_toolchain.py
                     - ${{ "export" if unix else "set" }} PYTHONIOENCODING=utf-8 && python testing/test_glibc_as_needed.py
@@ -850,7 +856,7 @@ outputs:
           # unix-hosted msvc target: link C/C++ and check COFF imports (CI sets CONDA_BUILD_WINSDK)
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: xc_msvc_w64
                   then:
@@ -868,13 +874,13 @@ outputs:
               run:
                 - llvm-tools ${{ llvm_version }}.*
 
-          # unix-hosted win-64 opt-in mingw aliases: gnu ABI link + PE checks
+          # unix-hosted win-64/win-arm64 opt-in mingw aliases: gnu ABI link + PE checks
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
                 ZIG_TEST_GNU_VARIANT: ${{ "1" if xc_gnu else "" }}
               content:
-                - if: xc_unix_w64
+                - if: xc_unix_win
                   then:
                     - python testing/test_mingw_wrappers.py
                 - if: xc_gnu
@@ -882,9 +888,9 @@ outputs:
                     - test ! -e "$PREFIX/etc/conda/activate.d/zig_msvc_libc.sh"
                     - test ! -e "$PREFIX/conda-meta/winsdk-"*.json
                     - test ! -e "$PREFIX/conda-meta/msvc-headers-libs-"*.json
-                - if: not xc_unix_w64
+                - if: not xc_unix_win
                   then:
-                    - echo "SKIP mingw wrapper probe (not unix-hosted win-64)"
+                    - echo "SKIP mingw wrapper probe (not unix-hosted windows target)"
             files:
               recipe:
                 - testing/test_mingw_wrappers.py
@@ -897,9 +903,9 @@ outputs:
           # Verify <triplet>-zig-windres wrapper: -o flag translation works
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64
+                - if: (xc_w64 or xc_warm64) and not xc_unix_win
                   then:
                     - python testing/test_windres.py
                   else:
@@ -914,9 +920,9 @@ outputs:
           # Verify <triplet>-zig-cc wrapper: -Wl,-eSYM to -Wl,/ENTRY:SYM translation
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64 or xc_win32
+                - if: (xc_w64 or xc_warm64 or xc_win32) and not xc_unix_win
                   then:
                     - python testing/test_wl_entry_translation.py
                   else:
@@ -931,7 +937,7 @@ outputs:
           # See recipe/NOTES.md 2.8.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: is_native and (xc_w64 or xc_warm64)
                   then:
@@ -951,9 +957,9 @@ outputs:
           # Verify <triplet>-zig-cc wrapper resolves GNU -l:<filename> against -L dirs.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64
+                - if: (xc_w64 or xc_warm64) and not xc_unix_win
                   then:
                     - python testing/test_l_colon_link.py
                   else:
@@ -969,7 +975,7 @@ outputs:
           # Verify the aarch64-windows-msvc custom-entry link still appends ucrt.lib.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: is_native and (xc_w64 or xc_warm64)
                   then:
@@ -988,7 +994,7 @@ outputs:
           # See recipe/NOTES.md 2.9.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - python testing/test_nonunix_shim_target.py
             files:
@@ -1007,7 +1013,7 @@ outputs:
           # Golden/characterization parity tests for the zig-cc wrapper flag
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - python testing/test_flag_translation_parity.py
                 - python building/gen_translators.py --check

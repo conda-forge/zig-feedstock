@@ -26,8 +26,9 @@ xtarget_:
   - if: unix
     then:
       - win-64
+      - win-arm64
 
-# gnu: extra unix-hosted zig_win-64 variant (no winsdk/msvc deps)
+# gnu: extra unix-hosted zig_win-64/zig_win-arm64 variants (no winsdk/msvc deps)
 zig_win_abi:
   - msvc
   - msvc
@@ -41,6 +42,7 @@ zig_win_abi:
   - msvc
   - if: unix
     then:
+      - gnu
       - gnu
 
 zip_keys:
