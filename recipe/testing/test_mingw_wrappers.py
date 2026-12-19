@@ -173,7 +173,7 @@ def _sysroot_case(name, ok, detail="", reason=""):
 def _check_sysroot(cc, td):
     Path(td, "hello.c").write_text(C_SRC)
     Path(td, "hello.o").write_bytes(b"")
-    fake = Path(td, "fake")
+    fake = Path(td, "win", "Library", "x86_64-w64-mingw32", "sysroot")
     (fake / "usr" / "include").mkdir(parents=True)
     (fake / "usr" / "lib").mkdir(parents=True)
     (fake / "usr" / "include" / "_mingw.h").write_bytes(b"")
@@ -186,7 +186,17 @@ def _check_sysroot(cc, td):
     bad = ["rc=%d" % p.returncode] if p.returncode else []
     bad += ["missing %s" % t for t in ("x86_64-w64-windows-gnu", str(fake / "usr")) if t not in out]
     bad += ["unexpected %s" % t for t in ("x86_64-unknown-windows", "windows-msvc", '"-faddrsig"') if t in out]
+    bad += ["missing lib/zig/include"] if "lib/zig/include" not in out else []
+    bad += ["unexpected lib/clang/"] if "lib/clang/" in out else []
     results.append(_sysroot_case("compile", not bad, out[:500], " ".join(bad)))
+    fakecl = Path(td, "fakeclang")
+    fakecl.write_text('#!/bin/sh\necho "FAKECLANG $*"\n')
+    fakecl.chmod(0o755)
+    env = dict(os.environ, ZIG_MINGW_SYSROOT=str(fake), ZIG_MINGW_CLANG=str(fakecl))
+    p = subprocess.run([str(cc), "-c", "hello.c"], cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S, env=env)
+    ok = p.returncode == 0 and "FAKECLANG --target=x86_64-w64-mingw32 --sysroot=" in p.stdout
+    ok = ok and "-resource-dir" not in p.stdout
+    results.append(_sysroot_case("clang-override", ok, p.stdout[:300] + p.stderr[:300]))
     p = _run_sysroot(cc, td, ["-###", "-c", "hello.c", "-faddrsig"], fake)
     out = p.stdout + p.stderr
     ok = p.returncode == 0 and "-faddrsig" in out and "-fno-addrsig" not in out
@@ -219,7 +229,30 @@ def _check_sysroot(cc, td):
     cxx = cc.parent / (PREFIX_NAME + "g++")
     p = _run_sysroot(cxx, td, ["-c", "hello.c"], fake)
     results.append(_sysroot_case("cxx", p.returncode != 0 and "C only" in p.stderr, p.stderr[:300]))
+    results.append(_check_gcc_libdir(cc, td, fake, base))
     return all(results)
+
+
+def _check_gcc_libdir(cc, td, fake, base):
+    def lflags(args):
+        p = _run_sysroot(cc, td, args, fake)
+        return p.returncode, [a for a in re.findall(r'"([^"]*)"', p.stdout + p.stderr) if a.startswith("-L")]
+
+    gccdir = fake.parents[1] / "lib" / "gcc" / "x86_64-w64-mingw32"
+    rc, ls = lflags(base)
+    ok = rc == 0 and not any("gcc" in a for a in ls)
+    bad = [] if ok else ["-L injected with dir absent"]
+    for ver in ("9.4.0", "16.2.0"):
+        (gccdir / ver).mkdir(parents=True, exist_ok=True)
+        (gccdir / ver / "libgcc.a").write_bytes(b"")
+    rc, ls = lflags(base + ["-L/user/lib"])
+    want = "-L%s" % (gccdir / "16.2.0")
+    bad += ["rc=%d" % rc] if rc else []
+    bad += ["missing %s (got %s)" % (want, ls)] if want not in ls else []
+    bad += ["user -L not before gcc -L"] if want in ls and "-L/user/lib" in ls and ls.index("-L/user/lib") > ls.index(want) else []
+    rc, ls = lflags(["-c", "hello.c", "-o", "x.o"])
+    bad += ["-L injected with -c"] if any("gcc" in a for a in ls) else []
+    return _sysroot_case("gcc-libdir", not bad, "", " ".join(bad))
 
 
 def _check_baked_gnu(cc, td):
