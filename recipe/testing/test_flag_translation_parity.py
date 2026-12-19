@@ -309,6 +309,11 @@ _HOST_PREFIXES = {
 }
 
 
+def _is_win_target(name: str) -> bool:
+    """Windows-target wrapper (windows/mingw) on a non-Windows host: never host cc."""
+    return sys.platform != "win32" and ("windows" in name or "mingw" in name)
+
+
 def _find_cc() -> list[str] | None:
     """Host C compiler argv: shipped host-arch <triplet>-zig cc, bare zig cc, then cc/gcc/clang.
     Shipped zig first: runner clang on Windows has no libc headers; zig cc bundles them.
@@ -329,6 +334,7 @@ def _find_cc() -> list[str] | None:
                 if p.is_file()
                 and (p.name.endswith("-zig") or p.name.endswith("-zig.exe"))
                 and p.name.startswith(host_prefixes)
+                and not _is_win_target(p.name)
             )
             if shipped:
                 return [str(shipped[0]), "cc"]
@@ -374,6 +380,7 @@ def _cross_arch_zig() -> str | None:
                     p.is_file()
                     and (p.name.endswith("-zig") or p.name.endswith("-zig.exe"))
                     and not p.name.startswith(host_prefixes)
+                    and not _is_win_target(p.name)
                 ):
                     return p.name
     return None
