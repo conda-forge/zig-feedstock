@@ -455,7 +455,7 @@
   selector: resinator
   purpose: "ports squeek502/resinator bee07836 to the 1708 bootstrap std: build.zig.zon aro pin -> a021a459, packed -> bitpack (x13), src/preprocess.zig aro_name moved to aro.Toolchain.Options, std.tar.pipeToFileSystem -> std.tar.extract, std.ascii.lowerString returns void"
   symptom: "zig 1708 removed `zig rc`; native win-64/win-arm64 test_windres.py fail (rc=0, no .res)"
-  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 and not xc_unix_w64) or xc_warm64)"
+  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 or xc_warm64) and not xc_unix_win)"
   justification: OBSERVED-FAILURE
   verify: "drop when upstream resinator builds unpatched with the bootstrap zig"
   depends_on: "aro + compressed_mingw_includes sources vendored at resinator/zig-pkg/<zon hash> (recipe.yaml); hashes must match this patch's build.zig.zon"
@@ -467,7 +467,7 @@
   selector: resinator
   purpose: "ports vendored aro a021a459 to the 1708 bootstrap std: std.ascii.upperString/lowerString return void (Compilation.zig x2, Tokenizer/number_literal.zig x1)"
   symptom: ""
-  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 and not xc_unix_w64) or xc_warm64)"
+  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 or xc_warm64) and not xc_unix_win)"
   justification: OBSERVED-FAILURE
   verify: "drop when aro builds unpatched with the bootstrap zig"
   depends_on: "applied to the aro source item (resinator/zig-pkg/aro-...); required by resinator/0001-build-with-zig-1708-and-aro-a021a459.patch"

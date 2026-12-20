@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 17087
+  build_number: 17088
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -14,8 +14,12 @@ context:
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
   zig_impl_run_pin: ' ${{ bootstrap_version }}.* *_${{ snapshot_ref }}_*'  # bracket-free: libmamba misparses
 
+  # gnu ABI = "-gnu" suffix on the variant (keeps lane names ABI-free)
+  xtarget: ${{ xtarget_ | replace("-gnu", "") }}
+  zw_abi: ${{ "gnu" if "-gnu" in xtarget_ else "msvc" }}
+
   # This can change with upstream versions (although not too likely)
-  zig_glibc: ${{ "2.27" if xtarget_ == "linux-riscv64" else c_stdlib_version | default("2.17") }}
+  zig_glibc: ${{ "2.27" if xtarget =="linux-riscv64" else c_stdlib_version | default("2.17") }}
   zig_glibc_tgt: ${{ "2.27" if target_platform == "linux-riscv64" else c_stdlib_version | default("2.17") }}
 
   # LLVM
@@ -37,29 +41,33 @@ context:
   skip_long_test: ${{ env.get("SKIP_LONG_TEST", default="1") == "1" or not is_testable }}
 
   # runs-on (cross-compiled) and generates-code-for (cross-compilers)
-  xc_l64:        ${{ xtarget_ == "linux-64" }}
-  xc_aarch64:    ${{ xtarget_ == "linux-aarch64" }}
-  xc_ppc64le:    ${{ xtarget_ == "linux-ppc64le" }}
-  xc_riscv64:    ${{ xtarget_ == "linux-riscv64" }}
-  xc_s390x:      ${{ xtarget_ == "linux-s390x" }}
-  xc_o64:        ${{ xtarget_ == "osx-64" }}
-  xc_oarm64:     ${{ xtarget_ == "osx-arm64" }}
-  xc_w64:        ${{ xtarget_ == "win-64" }}
-  xc_warm64:     ${{ xtarget_ == "win-arm64" }}
-  xc_win32:      ${{ xtarget_ == "win-32" }}
+  xc_l64:        ${{ xtarget == "linux-64" }}
+  xc_aarch64:    ${{ xtarget == "linux-aarch64" }}
+  xc_ppc64le:    ${{ xtarget == "linux-ppc64le" }}
+  xc_riscv64:    ${{ xtarget == "linux-riscv64" }}
+  xc_s390x:      ${{ xtarget == "linux-s390x" }}
+  xc_o64:        ${{ xtarget == "osx-64" }}
+  xc_oarm64:     ${{ xtarget == "osx-arm64" }}
+  xc_w64:        ${{ xtarget == "win-64" }}
+  xc_warm64:     ${{ xtarget == "win-arm64" }}
+  xc_win32:      ${{ xtarget == "win-32" }}
 
-  xc_lnx:        ${{ "linux" in xtarget_ and "linux" in build_platform }}
-  xc_osx:        ${{ "osx"   in xtarget_ and "osx"   in build_platform }}
-  xc_nlo:        ${{ "win"   in xtarget_ and "win"   in build_platform }}
+  xc_lnx:        ${{ "linux" in xtarget and "linux" in build_platform }}
+  xc_osx:        ${{ "osx"   in xtarget and "osx"   in build_platform }}
+  xc_nlo:        ${{ "win"   in xtarget and "win"   in build_platform }}
 
   # unix-hosted win-64 target, msvc ABI (mirror of clang_win-64)
   xc_unix_w64:   ${{ xc_w64 and build_platform == target_platform and build_platform in ["linux-64", "linux-aarch64", "osx-arm64"] }}
 
   xc_host_valid: ${{ target_platform not in ['linux-ppc64le', 'linux-riscv64', 'linux-s390x', 'win-32'] }}
-  xc_gnu:        ${{ zig_win_abi == "gnu" }}
+  xc_gnu:        ${{ zw_abi == "gnu" }}
   xc_msvc_w64:   ${{ xc_unix_w64 and not xc_gnu }}
+  # unix-hosted win-arm64 target, gnu ABI only
+  xc_unix_warm64: ${{ xc_warm64 and xc_gnu and build_platform == target_platform and build_platform in ["linux-64", "linux-aarch64", "osx-arm64"] }}
+  xc_unix_win:   ${{ xc_unix_w64 or xc_unix_warm64 }}
+  xc_mingw_alias: ${{ "aarch64-w64-mingw32" if xc_warm64 else "x86_64-w64-mingw32" }}
 
-  xc_valid:      ${{ (xc_lnx or xc_osx or xc_nlo or xc_unix_w64) and xc_host_valid }}
+  xc_valid:      ${{ (xc_lnx or xc_osx or xc_nlo or xc_unix_win) and xc_host_valid }}
 
   # Silly shortcuts
   exe:     ${{ ".exe" if not unix else "" }}
@@ -107,6 +115,7 @@ context:
       "x86_64-apple-darwin13.4.0"              if xc_o64                              else
       "arm64-apple-darwin20.0.0"               if xc_oarm64                           else
       "x86_64-pc-windows-msvc"                 if xc_unix_w64                          else
+      "aarch64-pc-windows-msvc"                if xc_unix_warm64                       else
       "x86_64-w64-mingw32"                     if xc_w64                              else
       "aarch64-w64-mingw32"                    if xc_warm64                           else
       "i686-w64-mingw32"                       if xc_win32                            else
@@ -161,8 +170,8 @@ context:
   qemu_pkg: ${{ "qemu-execve-" ~ qemu_arch ~ '[version="==11.0.3", build_number=">=12"]' if linux and build_platform != target_platform else "" }}
   sysroot: ${{ "/" ~ target_triplet ~ "/sysroot" if linux else "" }}
 
-  is_hosted_xcompiler:   ${{ build_platform == target_platform and xtarget_ != target_platform and xc_valid }}
-  is_unhosted_xcompiler: ${{ target_platform != build_platform and xtarget_ != target_platform and xc_valid }}
+  is_hosted_xcompiler:   ${{ build_platform == target_platform and xtarget != target_platform and xc_valid }}
+  is_unhosted_xcompiler: ${{ target_platform != build_platform and xtarget != target_platform and xc_valid }}
   xc_build_platform: >-
     ${{
       build_platform                           if is_hosted_xcompiler                 else
@@ -173,9 +182,9 @@ context:
   xc_build_triplet: ${{ build_triplet if not is_unhosted_xcompiler else target_triplet }}
   xc_build_zig_triplet: ${{ zig_build_triplet if not is_unhosted_xcompiler else zig_target_triplet }}
 
-  is_native: ${{ build_platform == target_platform and xtarget_ == build_platform }}
+  is_native: ${{ build_platform == target_platform and xtarget == build_platform }}
   is_cross_compiler: ${{ is_hosted_xcompiler or is_unhosted_xcompiler }}
-  is_cross_target: ${{ build_platform != target_platform and xtarget_ == target_platform }}
+  is_cross_target: ${{ build_platform != target_platform and xtarget == target_platform }}
  
   shim_runs_on_target: ${{ target_platform != build_platform }}
 
@@ -315,7 +324,7 @@ build:
 outputs:
   # See recipe/NOTES.md 2.3.
   - package:
-      name: zig_impl_${{ xtarget_ }}
+      name: zig_impl_${{ xtarget }}
     build:
       skip: xc_gnu or not (is_native or is_cross_target)
       dynamic_linking:
@@ -612,9 +621,9 @@ outputs:
 
   # See recipe/NOTES.md 2.3.
   - package:
-      name: zig_${{ xtarget_ }}
+      name: zig_${{ xtarget }}
     build:
-      skip: (xc_gnu and not xc_unix_w64) or not (is_native or is_cross_compiler or is_cross_target)
+      skip: (xc_gnu and not xc_unix_win) or not (is_native or is_cross_compiler or is_cross_target)
       variant:
         down_prioritize_variant: ${{ 1 if xc_gnu else 0 }}
       string: ${{ "gnu_" if xc_gnu else "msvc_" if xc_unix_w64 else "" }}${{ hash }}_${{ snapshot | replace("+", "_") }}_${{ build_number }}
@@ -622,7 +631,7 @@ outputs:
         file: install_zig_activation.py
         env:
           ZIG_TRIPLET: ${{ zig_triplet }}
-          ZIG_FEEDSTOCK_WIN_ABI: ${{ zig_win_abi }}
+          ZIG_FEEDSTOCK_WIN_ABI: ${{ zw_abi }}
           CONDA_TRIPLET: ${{ conda_triplet }}
           CROSS_COMPILER: ${{ is_cross_compiler }}
           SHIM_RUNS_ON_TARGET: ${{ shim_runs_on_target }}
@@ -647,30 +656,30 @@ outputs:
             - zig_impl_${{ build_platform }}${{ zig_impl_pin }}
             - if: ppc64le
               then:
-                - binutils_impl_${{ xtarget_ }} >=2.45
-                - gcc_impl_${{ xtarget_ }} >=14.3
+                - binutils_impl_${{ xtarget }} >=2.45
+                - gcc_impl_${{ xtarget }} >=14.3
       host:
         - if: not (is_cross_compiler or is_cross_target)
           then:
-            - ${{ pin_subpackage("zig_impl_" ~ xtarget_, exact=True) }}
+            - ${{ pin_subpackage("zig_impl_" ~ xtarget, exact=True) }}
       run:
         # See recipe/NOTES.md 2.6.
         - if: is_cross_compiler
           then:
             - zig_impl_${{ xc_build_platform }}${{ zig_impl_run_pin }}
           else:
-            - ${{ pin_subpackage("zig_impl_" ~ xtarget_, exact=True) }}
+            - ${{ pin_subpackage("zig_impl_" ~ xtarget, exact=True) }}
         - if: xc_ppc64le
           then:
-            - binutils_impl_${{ xtarget_ }} >=2.45
-            - gcc_impl_${{ xtarget_ }} >=14.3
+            - binutils_impl_${{ xtarget }} >=2.45
+            - gcc_impl_${{ xtarget }} >=14.3
         # zig-cxx links linux C++ against GCC's libstdc++ (zig-cc-unix.c STEP 10a)
         # (not s390x: no conda-forge libstdcxx-devel there; zig libc++ kept)
         - if: xc_lnx and not xc_s390x
           then:
-            - libstdcxx-devel_${{ xtarget_ }} ${{ cxx_compiler_version }}.*
-            - libgcc-devel_${{ xtarget_ }} ${{ cxx_compiler_version }}.*
-        - if: (xc_lnx or (xc_unix_w64 and linux)) and not xc_s390x and is_cross_compiler
+            - libstdcxx-devel_${{ xtarget }} ${{ cxx_compiler_version }}.*
+            - libgcc-devel_${{ xtarget }} ${{ cxx_compiler_version }}.*
+        - if: (xc_lnx or (xc_unix_win and linux)) and not xc_s390x and is_cross_compiler
           then:
             - libstdcxx-devel_${{ xc_build_platform }} ${{ cxx_compiler_version }}.*
             - libgcc-devel_${{ xc_build_platform }} ${{ cxx_compiler_version }}.*
@@ -686,7 +695,7 @@ outputs:
             - msvc-headers-libs
             - winsdk
         # ZIG_MINGW_SYSROOT mode execs `zig clang` + lld
-        - if: xc_unix_w64
+        - if: xc_unix_win
           then:
             - lld ${{ llvm_version }}.*
       run_exports:
@@ -703,6 +712,7 @@ outputs:
             then:
               - vc >=14.2
               - vc14_runtime >=14.29.30139
+          # x86_64 only: conda-forge has no win-arm64 ucrt
           - if: xc_unix_w64
             then:
               - ucrt >=10.0.20348.0
@@ -755,26 +765,26 @@ outputs:
                 - if: xc_lnx
                   then:
                     - share/zig/cxx-overlay/${{ conda_triplet }}/sys/single_threaded.h
-                - if: (xc_lnx or (xc_unix_w64 and linux)) and is_cross_compiler
+                - if: (xc_lnx or (xc_unix_win and linux)) and is_cross_compiler
                   then:
                     - share/zig/cxx-overlay/${{ xc_build_triplet }}/sys/single_threaded.h
                 - if: xc_msvc_w64
                   then:
                     - etc/conda/activate.d/zig_msvc_libc.sh
                     - etc/conda/deactivate.d/zig_msvc_libc.sh
-                - if: xc_unix_w64
+                - if: xc_unix_win
                   then:
-                    - bin/x86_64-w64-mingw32-gcc
-                    - bin/x86_64-w64-mingw32-g++
-                    - bin/x86_64-w64-mingw32-cc
-                    - bin/x86_64-w64-mingw32-c++
-                    - bin/x86_64-w64-mingw32-cpp
+                    - bin/${{ xc_mingw_alias }}-gcc
+                    - bin/${{ xc_mingw_alias }}-g++
+                    - bin/${{ xc_mingw_alias }}-cc
+                    - bin/${{ xc_mingw_alias }}-c++
+                    - bin/${{ xc_mingw_alias }}-cpp
                 # Post-install tests
                 - etc/conda/test-files/zig*
 
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 # Verify CONDA_ZIG_BUILD and CONDA_ZIG_HOST are set by activation
                 - if: unix
@@ -799,7 +809,7 @@ outputs:
                 - if: linux
                   then:
                     - export QEMU_LD_PREFIX="${PREFIX}/${{ conda_triplet }}/sysroot"
-                - if: not xc_unix_w64
+                - if: not xc_unix_win
                   then:
                     - ${{ "export" if unix else "set" }} PYTHONIOENCODING=utf-8 && python testing/test_zig_toolchain.py
                     - ${{ "export" if unix else "set" }} PYTHONIOENCODING=utf-8 && python testing/test_glibc_as_needed.py
@@ -826,8 +836,8 @@ outputs:
                     - ${{ stdlib("c") }}
                 - if: xc_lnx and is_cross_compiler
                   then:
-                    # Linux-target cross-compilers only: QEMU_LD_PREFIX resolves against the xtarget_ sysroot (msvc lane has none).
-                    - sysroot_${{ xtarget_ }}
+                    # Linux-target cross-compilers only: QEMU_LD_PREFIX resolves against the xtarget sysroot (msvc lane has none).
+                    - sysroot_${{ xtarget }}
                 - if: ppc64le
                   then:
                     - libclang-cpp ${{ llvm_version }}.*
@@ -850,7 +860,7 @@ outputs:
           # unix-hosted msvc target: link C/C++ and check COFF imports (CI sets CONDA_BUILD_WINSDK)
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: xc_msvc_w64
                   then:
@@ -868,13 +878,13 @@ outputs:
               run:
                 - llvm-tools ${{ llvm_version }}.*
 
-          # unix-hosted win-64 opt-in mingw aliases: gnu ABI link + PE checks
+          # unix-hosted win-64/win-arm64 opt-in mingw aliases: gnu ABI link + PE checks
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
                 ZIG_TEST_GNU_VARIANT: ${{ "1" if xc_gnu else "" }}
               content:
-                - if: xc_unix_w64
+                - if: xc_unix_win
                   then:
                     - python testing/test_mingw_wrappers.py
                 - if: xc_gnu
@@ -882,9 +892,9 @@ outputs:
                     - test ! -e "$PREFIX/etc/conda/activate.d/zig_msvc_libc.sh"
                     - test ! -e "$PREFIX/conda-meta/winsdk-"*.json
                     - test ! -e "$PREFIX/conda-meta/msvc-headers-libs-"*.json
-                - if: not xc_unix_w64
+                - if: not xc_unix_win
                   then:
-                    - echo "SKIP mingw wrapper probe (not unix-hosted win-64)"
+                    - echo "SKIP mingw wrapper probe (not unix-hosted windows target)"
             files:
               recipe:
                 - testing/test_mingw_wrappers.py
@@ -897,9 +907,9 @@ outputs:
           # Verify <triplet>-zig-windres wrapper: -o flag translation works
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64
+                - if: (xc_w64 or xc_warm64) and not xc_unix_win
                   then:
                     - python testing/test_windres.py
                   else:
@@ -914,9 +924,9 @@ outputs:
           # Verify <triplet>-zig-cc wrapper: -Wl,-eSYM to -Wl,/ENTRY:SYM translation
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64 or xc_win32
+                - if: (xc_w64 or xc_warm64 or xc_win32) and not xc_unix_win
                   then:
                     - python testing/test_wl_entry_translation.py
                   else:
@@ -931,7 +941,7 @@ outputs:
           # See recipe/NOTES.md 2.8.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: is_native and (xc_w64 or xc_warm64)
                   then:
@@ -951,9 +961,9 @@ outputs:
           # Verify <triplet>-zig-cc wrapper resolves GNU -l:<filename> against -L dirs.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 and not xc_unix_w64) or xc_warm64
+                - if: (xc_w64 or xc_warm64) and not xc_unix_win
                   then:
                     - python testing/test_l_colon_link.py
                   else:
@@ -969,7 +979,7 @@ outputs:
           # Verify the aarch64-windows-msvc custom-entry link still appends ucrt.lib.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - if: is_native and (xc_w64 or xc_warm64)
                   then:
@@ -988,7 +998,7 @@ outputs:
           # See recipe/NOTES.md 2.9.
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - python testing/test_nonunix_shim_target.py
             files:
@@ -1007,7 +1017,7 @@ outputs:
           # Golden/characterization parity tests for the zig-cc wrapper flag
           - script:
               env:
-                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
               content:
                 - python testing/test_flag_translation_parity.py
                 - python building/gen_translators.py --check
@@ -1030,12 +1040,12 @@ outputs:
   # ==========================================================================
   # METAPACKAGE: zig (native symlinks)
   # Creates unprefixed symlinks: zig -> $TRIPLET-zig
-  # Only built when xtarget_ == target_platform
+  # Only built when xtarget == target_platform
   # ==========================================================================
   - package:
       name: zig
     build:
-      skip: xtarget_ != target_platform
+      skip: xtarget != target_platform
       script:
         file: install_zig_symlinks.py
         env:
@@ -1046,9 +1056,9 @@ outputs:
         - brush
       host:
         # Host dep ensures targets exist during build for symlink validation
-        - ${{ pin_subpackage("zig_" ~ xtarget_, exact=True) }}
+        - ${{ pin_subpackage("zig_" ~ xtarget, exact=True) }}
       run:
-        - ${{ pin_subpackage("zig_" ~ xtarget_, exact=True) }}
+        - ${{ pin_subpackage("zig_" ~ xtarget, exact=True) }}
       run_exports:
         - ${{ pin_subpackage("zig", upper_bound="x.x.x") }}
     tests:
@@ -1081,7 +1091,7 @@ outputs:
   - package:
       name: zig-compiler
     build:
-      skip: xtarget_ != target_platform
+      skip: xtarget != target_platform
       script: echo "zig-compiler metapackage"
     requirements:
       build:

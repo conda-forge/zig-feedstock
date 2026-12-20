@@ -16,9 +16,9 @@
  *   zig-force-load-cc  -> alias of zig-cc   (see STEP 10b in run_cc)
  *   zig-force-load-cxx -> alias of zig-cxx  (see STEP 10b in run_cc)
  *
- * Opt-in mingw (win-64 only): ZIG_WIN_ABI=gnu swaps a baked -windows-msvc
- * target to -windows-gnu; the x86_64-w64-mingw32-{gcc,g++,cc,c++,cpp} names
- * force x86_64-windows-gnu (mingw_mode).
+ * Opt-in mingw (win-64/win-arm64): ZIG_WIN_ABI=gnu swaps a baked -windows-msvc
+ * target to -windows-gnu; the <arch>-w64-mingw32-{gcc,g++,cc,c++,cpp} names
+ * force <arch>-windows-gnu (mingw_mode).
  *
  * Replaces recipe/scripts/{zig-cc,zig-cxx,zig-ar,zig-ranlib,zig-rc,zig-lld,
  * zig-windres,zig-asm,zig-force-load-cc,zig-force-load-cxx}.sh.  Each runner
@@ -116,7 +116,7 @@ static void select_gnu_target(int force) {
     const char *baked = ZIG_TARGET;
     size_t tl = strlen(baked), sl = strlen(sfx);
     if (force) {
-        zig_target = "x86_64-windows-gnu";
+        zig_target = ZIG_TARGET_ARCH "-windows-gnu";
         return;
     }
     if (!abi || strcmp(abi, "gnu") != 0 || tl <= sl || strcmp(baked + tl - sl, sfx) != 0)
@@ -227,6 +227,10 @@ static int is_post_translate_drop(const char *arg) {
 #define DYNBASE_OLD "--disable-dynamicbase"
 #define DYNBASE_NEW "--no-dynamicbase"
 
+/* 1 on aarch64 targets: ASLR is mandatory on Windows ARM64, so
+ * --disable-dynamicbase is dropped instead of renamed. */
+static int dynbase_drop = 0;
+
 /* GNU-ld-only options zig's lld rejects: --hash-size[=N], --reduce-memory-overheads,
  * and the PE flags R7 drops standalone (mirrored for comma lists / -Xlinker).
  * Returns 1 if dropped; *takes_val = 1 for the bare "--hash-size" (value follows). */
@@ -264,6 +268,8 @@ static char *wl_rewrite(const char *arg, int *drop) {
             if (is_gnu_ld_only(elem, &tv)) {
                 skip = 1;
                 skip_val = tv;
+            } else if (dynbase_drop && str_eq(elem, DYNBASE_OLD)) {
+                skip = 1;
             }
         }
         if (skip) {
@@ -316,8 +322,13 @@ static int windows_gnu_fixups(const char **a, int n) {
             i++;
             continue;
         }
-        if (str_eq(s, DYNBASE_OLD) && wi > 0 && str_eq(a[wi - 1], "-Xlinker"))
+        if (str_eq(s, DYNBASE_OLD) && wi > 0 && str_eq(a[wi - 1], "-Xlinker")) {
+            if (dynbase_drop) {
+                wi--;
+                continue;
+            }
             s = DYNBASE_NEW;
+        }
         else if ((r = wl_rewrite(s, &drop)) != NULL)
             s = r;
         else if (drop)
@@ -771,12 +782,12 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
         return 1;
     }
     tgt = raw_target(argv + 1, argc - 1);
-    if (tgt) {
-        dash = strchr(tgt, '-');
-        if ((dash ? (size_t)(dash - tgt) : strlen(tgt)) != 6 || strncmp(tgt, "x86_64", 6) != 0) {
-            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports x86_64 only (got %s)\n", tgt);
-            return 1;
-        }
+    if (!tgt)
+        tgt = zig_target;
+    dash = strchr(tgt, '-');
+    if ((dash ? (size_t)(dash - tgt) : strlen(tgt)) != 6 || strncmp(tgt, "x86_64", 6) != 0) {
+        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports x86_64 only; aarch64 sysroot mode is unsupported (got %s)\n", tgt);
+        return 1;
     }
     if (!sysroot_check_file(root, "/usr/include/_mingw.h") ||
         !sysroot_check_file(root, "/usr/lib/crt2.o"))
@@ -1035,6 +1046,7 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
         ? (ends_with(eff_target, "-windows-gnu") || strstr(eff_target, "w64-mingw32") != NULL ||
            strstr(eff_target, "windows-gnu") != NULL)
         : ends_with(zig_target, "-windows-gnu");
+    dynbase_drop = starts_with(eff_target, "aarch64") || starts_with(eff_target, "arm64");
     if (eff_win_gnu)
         fi = windows_gnu_fixups(filtered, fi);
 
@@ -1508,7 +1520,7 @@ typedef enum {
     MODE_CPP                /* mingw alias name only */
 } zig_mode;
 
-#define MINGW_PREFIX "x86_64-w64-mingw32-"
+#define MINGW_PREFIX ZIG_TARGET_ARCH "-w64-mingw32-"
 
 /* Hand-rolled rather than <libgen.h> basename(): the POSIX version may modify
  * its argument and the GNU version has different semantics for trailing
@@ -1519,7 +1531,7 @@ static const char *base_name(const char *path) {
     return slash ? slash + 1 : path;
 }
 
-/* x86_64-w64-mingw32-<tool> aliases: forces x86_64-windows-gnu, no env needed. */
+/* <arch>-w64-mingw32-<tool> aliases: forces <arch>-windows-gnu, no env needed. */
 static zig_mode mingw_mode(const char *tool) {
     if (str_eq(tool, "gcc") || str_eq(tool, "cc"))  return MODE_CC;
     if (str_eq(tool, "g++") || str_eq(tool, "c++")) return MODE_CXX;

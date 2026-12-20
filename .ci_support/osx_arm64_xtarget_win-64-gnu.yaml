@@ -15,12 +15,7 @@ macos_machine:
 target_platform:
 - osx-arm64
 xtarget_:
-- osx-64
-zig_win_abi:
-- msvc
-zip_keys:
-- - xtarget_
-  - zig_win_abi
+- win-64-gnu
 zlib:
 - '1'
 zstd:
