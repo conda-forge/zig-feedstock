@@ -7,7 +7,7 @@ c_compiler_version:
 c_stdlib:
 - sysroot
 c_stdlib_version:
-- '2.17'
+- '2.39'
 channel_sources:
 - conda-forge/label/zig_dev,conda-forge
 channel_targets:
@@ -21,16 +21,12 @@ docker_image:
 libxml2_devel:
 - '2.15'
 target_platform:
-- linux-aarch64
+- linux-riscv64
 xtarget_:
-- win-64
-zig_win_abi:
-- msvc
+- linux-riscv64
 zip_keys:
 - - c_compiler_version
   - cxx_compiler_version
-- - xtarget_
-  - zig_win_abi
 zlib:
 - '1'
 zstd:

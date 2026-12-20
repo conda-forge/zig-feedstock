@@ -1,5 +1,5 @@
 DOCKER_PLATFORM:
-- linux/aarch64
+- linux/amd64
 c_compiler:
 - gcc
 c_compiler_version:
@@ -7,7 +7,7 @@ c_compiler_version:
 c_stdlib:
 - sysroot
 c_stdlib_version:
-- '2.39'
+- '2.17'
 channel_sources:
 - conda-forge/label/zig_dev,conda-forge
 channel_targets:
@@ -17,20 +17,16 @@ cxx_compiler:
 cxx_compiler_version:
 - '15'
 docker_image:
-- quay.io/condaforge/linux-anvil-aarch64:alma10
+- quay.io/condaforge/linux-anvil-x86_64:alma10
 libxml2_devel:
 - '2.15'
 target_platform:
-- linux-riscv64
+- linux-64
 xtarget_:
 - linux-riscv64
-zig_win_abi:
-- msvc
 zip_keys:
 - - c_compiler_version
   - cxx_compiler_version
-- - xtarget_
-  - zig_win_abi
 zlib:
 - '1'
 zstd:

@@ -22,7 +22,7 @@ jobs:
       max-parallel: 50
       matrix:
         include:
-          - CONFIG: linux_64_xtarget_linux-64zig_win_abimsvc
+          - CONFIG: linux_64_xtarget_linux-64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -34,7 +34,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_linux-aarch64zig_win_abimsvc
+          - CONFIG: linux_64_xtarget_linux-aarch64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -46,7 +46,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_linux-ppc64lezig_win_abimsvc
+          - CONFIG: linux_64_xtarget_linux-ppc64le
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -58,7 +58,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_linux-riscv64zig_win_abimsvc
+          - CONFIG: linux_64_xtarget_linux-riscv64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -70,7 +70,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_linux-s390xzig_win_abimsvc
+          - CONFIG: linux_64_xtarget_linux-s390x
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -82,7 +82,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_win-64zig_win_abignu
+          - CONFIG: linux_64_xtarget_win-64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -94,7 +94,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_64_xtarget_win-64zig_win_abimsvc
+          - CONFIG: linux_64_xtarget_win-64-gnu
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -106,7 +106,19 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-latest']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_linux-64zig_win_abimsvc
+          - CONFIG: linux_64_xtarget_win-arm64-gnu
+            DOCKER_IMAGE: quay.io/condaforge/linux-anvil-x86_64:alma10
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: build_artifacts
+            docker_run_args: 
+            free_disk_space: quick
+            os: ubuntu
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['ubuntu-latest']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: linux_aarch64_xtarget_linux-64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -118,7 +130,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_linux-aarch64zig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_linux-aarch64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -130,7 +142,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_linux-ppc64lezig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_linux-ppc64le
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -142,7 +154,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_linux-riscv64zig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_linux-riscv64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -154,7 +166,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_linux-s390xzig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_linux-s390x
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -166,7 +178,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_win-64zig_win_abignu
+          - CONFIG: linux_aarch64_xtarget_win-64
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -178,7 +190,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_aarch64_xtarget_win-64zig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_win-64-gnu
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -190,7 +202,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_ppc64le_xtarget_linux-ppc64lezig_win_abimsvc
+          - CONFIG: linux_aarch64_xtarget_win-arm64-gnu
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -202,7 +214,7 @@ jobs:
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
             tools_install_dir: ~/miniforge3
-          - CONFIG: linux_riscv64_xtarget_linux-riscv64zig_win_abimsvc
+          - CONFIG: linux_ppc64le_xtarget_linux-ppc64le
             DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
@@ -213,11 +225,100 @@ jobs:
             pagefile_size: 8
             resize_partitions: False
             runs_on: ['ubuntu-24.04-arm']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: linux_riscv64_xtarget_linux-riscv64
+            DOCKER_IMAGE: quay.io/condaforge/linux-anvil-aarch64:alma10
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: build_artifacts
+            docker_run_args: 
+            free_disk_space: quick
+            os: ubuntu
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['ubuntu-24.04-arm']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_64_xtarget_osx-64
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_64_xtarget_osx-arm64
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_arm64_xtarget_osx-64
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_arm64_xtarget_osx-arm64
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_arm64_xtarget_win-64
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_arm64_xtarget_win-64-gnu
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
+            tools_install_dir: ~/miniforge3
+          - CONFIG: osx_arm64_xtarget_win-arm64-gnu
+            STORE_BUILD_ARTIFACTS: False
+            UPLOAD_PACKAGES: True
+            build_workspace_dir: ~/miniforge3/conda-bld
+            docker_run_args: 
+            free_disk_space: quick
+            os: macos
+            pagefile_size: 8
+            resize_partitions: False
+            runs_on: ['macos-15']
             tools_install_dir: ~/miniforge3
           - CONFIG: win_64_xtarget_win-32
+            CF_BUILD_PLATFORM: win-64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -227,9 +328,9 @@ jobs:
             runs_on: ['windows-2022']
             tools_install_dir: D:\Miniforge
           - CONFIG: win_64_xtarget_win-64
+            CF_BUILD_PLATFORM: win-64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -239,9 +340,9 @@ jobs:
             runs_on: ['windows-2022']
             tools_install_dir: D:\Miniforge
           - CONFIG: win_64_xtarget_win-arm64
+            CF_BUILD_PLATFORM: win-64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -251,9 +352,9 @@ jobs:
             runs_on: ['windows-2022']
             tools_install_dir: D:\Miniforge
           - CONFIG: win_arm64_xtarget_win-32
+            CF_BUILD_PLATFORM: win-arm64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-arm64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -261,11 +362,11 @@ jobs:
             pagefile_size: 8
             resize_partitions: False
             runs_on: ['windows-11-arm']
-            tools_install_dir: C:\Miniforge
+            tools_install_dir: D:\Miniforge
           - CONFIG: win_arm64_xtarget_win-64
+            CF_BUILD_PLATFORM: win-arm64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-arm64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -273,11 +374,11 @@ jobs:
             pagefile_size: 8
             resize_partitions: False
             runs_on: ['windows-11-arm']
-            tools_install_dir: C:\Miniforge
+            tools_install_dir: D:\Miniforge
           - CONFIG: win_arm64_xtarget_win-arm64
+            CF_BUILD_PLATFORM: win-arm64
             STORE_BUILD_ARTIFACTS: False
             UPLOAD_PACKAGES: True
-            build_platform: win-arm64
             build_workspace_dir: C:/bld
             docker_run_args: 
             free_disk_space: quick
@@ -285,7 +386,7 @@ jobs:
             pagefile_size: 8
             resize_partitions: False
             runs_on: ['windows-11-arm']
-            tools_install_dir: C:\Miniforge
+            tools_install_dir: D:\Miniforge
     steps:
 
     - name: Checkout code
@@ -397,7 +498,7 @@ jobs:
         set "sha=%GITHUB_SHA%"
         call ".scripts\run_win_build.bat"
       env:
-        BUILD_PLATFORM: ${{ matrix.build_platform }}
+        CF_BUILD_PLATFORM: ${{ matrix.CF_BUILD_PLATFORM }}
         CI: github_actions
         CONDA_BLD_PATH: ${{ matrix.build_workspace_dir }}
         CONFIG: ${{ matrix.CONFIG }}
