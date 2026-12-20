@@ -9,9 +9,9 @@
 # (Convention shared with the 0.16 track's own PATCH_MANIFEST.yaml.)
 
 # PATCH_MANIFEST.yaml -- tracked under recipe/, ships with the feedstock.
-# 35 rows total: 34 patch rows, one per patch in recipe/recipe.yaml's
+# 34 rows total: 33 patch rows, one per patch in recipe/recipe.yaml's
 # source.patches list (verified both directions against
-# ZIG_RECIPE_LLM_REFERENCE.md section 4: 11 unconditional, 9 if:linux
+# ZIG_RECIPE_LLM_REFERENCE.md section 4: 10 unconditional, 9 if:linux
 # common, 2 if:linux ppc64le-group, 12 if:not unix), plus 1 non-patch row
 # (its `file:` value ends "(NOT A PATCH)") covering a build.sh lever that
 # carries the same retire-or-keep question (convention shared with the
@@ -121,22 +121,10 @@
   tested_by: ""
   justification: UNRECORDED
   verify: "ablate; langref/doctest lanes only"
-  depends_on: "APPLY-ORDER: build.zig-03-compiler-step-zig-lib-dir.patch applies directly after this one and its hunk assumes the line shift this patch introduces in build.zig."
+  depends_on: ""
   cost: ""
   ref: ""
   status: UNDEFENDED
-
-- file: build.zig-03-compiler-step-zig-lib-dir.patch
-  selector: unconditional
-  purpose: "adds .zig_lib_dir = b.path(\"lib\") to addCompilerStep's b.addExecutable, mirroring the existing autodoc_test/unit_tests siblings in build.zig"
-  symptom: "src/main.zig:428 calls std.zig.Directories.init with 3 args, matching the SOURCE tree's std/zig.zig, but without this patch addCompilerStep falls back to graph.zig_lib_directory (lib/compiler/Maker/Step/Compile.zig:815-820) -- the BOOTSTRAP zig's bundled std/zig.zig, which declares 9 params -- so every lane that builds zig from source failed"
-  tested_by: ""
-  justification: OBSERVED-FAILURE
-  verify: "only is_native/is_cross_target lanes are affected; is_cross_compiler lanes never build zig from source and are inert to this patch (ZIG_RECIPE_LLM_REFERENCE.md Theme I, 2026-08-28 note)"
-  depends_on: "APPLY-ORDER: must apply directly after build.zig-02-doctest-forward-target.patch (that patch shifts build.zig line numbers this one's hunk targets)."
-  cost: ""
-  ref: ""
-  status: DEFENSIBLE
 
 - file: non_unix/mingw.zig-01-include-setjmp-s.patch
   selector: unconditional
@@ -450,30 +438,6 @@
   cost: ""
   ref: "ziglang/zig#5312"
   status: PROBE
-
-- file: resinator/0001-build-with-zig-1708-and-aro-a021a459.patch
-  selector: resinator
-  purpose: "ports squeek502/resinator bee07836 to the 1708 bootstrap std: build.zig.zon aro pin -> a021a459, packed -> bitpack (x13), src/preprocess.zig aro_name moved to aro.Toolchain.Options, std.tar.pipeToFileSystem -> std.tar.extract, std.ascii.lowerString returns void"
-  symptom: "zig 1708 removed `zig rc`; native win-64/win-arm64 test_windres.py fail (rc=0, no .res)"
-  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 or xc_warm64) and not xc_unix_win)"
-  justification: OBSERVED-FAILURE
-  verify: "drop when upstream resinator builds unpatched with the bootstrap zig"
-  depends_on: "aro + compressed_mingw_includes sources vendored at resinator/zig-pkg/<zon hash> (recipe.yaml); hashes must match this patch's build.zig.zon"
-  cost: ""
-  ref: ""
-  status: DEFENSIBLE
-
-- file: resinator/aro-0001-ascii-case-returns-void.patch
-  selector: resinator
-  purpose: "ports vendored aro a021a459 to the 1708 bootstrap std: std.ascii.upperString/lowerString return void (Compilation.zig x2, Tokenizer/number_literal.zig x1)"
-  symptom: ""
-  tested_by: "recipe/testing/test_windres.py (zig_ output, (xc_w64 or xc_warm64) and not xc_unix_win)"
-  justification: OBSERVED-FAILURE
-  verify: "drop when aro builds unpatched with the bootstrap zig"
-  depends_on: "applied to the aro source item (resinator/zig-pkg/aro-...); required by resinator/0001-build-with-zig-1708-and-aro-a021a459.patch"
-  cost: ""
-  ref: ""
-  status: DEFENSIBLE
 
 - file: "recipe/build.sh ppc64le -fplt flag block (NOT A PATCH)"
   selector: linux-ppc64le
