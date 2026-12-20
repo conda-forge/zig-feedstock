@@ -1,36 +1,32 @@
-MACOSX_SDK_VERSION:
-- '11.0'
+DOCKER_PLATFORM:
+- linux/aarch64
 c_compiler:
-- clang
+- gcc
 c_compiler_version:
-- '23'
+- '15'
 c_stdlib:
-- macosx_deployment_target
+- sysroot
 c_stdlib_version:
-- '11.0'
+- '2.17'
 channel_sources:
 - conda-forge/label/zig_dev,conda-forge
 channel_targets:
 - conda-forge zig_dev
 cxx_compiler:
-- clangxx
+- gxx
 cxx_compiler_version:
-- '23'
+- '15'
+docker_image:
+- quay.io/condaforge/linux-anvil-aarch64:alma10
 libxml2_devel:
 - '2.15'
-macos_machine:
-- arm64-apple-darwin20.0.0
 target_platform:
-- osx-arm64
+- linux-aarch64
 xtarget_:
-- win-arm64
-zig_win_abi:
-- gnu
+- win-64
 zip_keys:
 - - c_compiler_version
   - cxx_compiler_version
-- - xtarget_
-  - zig_win_abi
 zlib:
 - '1'
 zstd:
