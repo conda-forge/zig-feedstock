@@ -2,15 +2,15 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 18510
+  build_number: 19260
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
-  snapshot: "1851+6d8f45aa1"
-  snapshot_ref: "1708"
-  build_ref: "17080"
+  snapshot: "1926+f34eb1057"
+  snapshot_ref: "1851"
+  build_ref: "18510"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
   zig_impl_run_pin: ' ${{ bootstrap_version }}.* *_${{ snapshot_ref }}_*'  # bracket-free: libmamba misparses
 
@@ -26,7 +26,7 @@ context:
   llvm_src_version: "23.1.3"
   llvm_version: ${{ llvm_src_version | split(".") | first }}
 
-  bootstrap_via_upstream: true
+  bootstrap_via_upstream: false
 
   # conda-forge MinGW GCC used by the win-64 zig-cxx libstdc++ route
   mingw_gcc_version: "16.2"
@@ -194,7 +194,7 @@ recipe:
 
 source:
   - url: https://ziglang.org/builds/zig-${{ version }}-dev.${{ snapshot }}.tar.xz
-    sha256: 5441159ff6082c2ff388d82fe8f372a2e2c377616088f128c36b8c63aee3623f
+    sha256: 4fd382c78a6970d39bef0d5951b64095beb0adf832c9a85b9974a74d786b22b7
     patches:
       # See recipe/NOTES.md 1.1.
       - patches/Lld.zig-macho-lld-support.patch
@@ -283,32 +283,32 @@ source:
       - if: build_platform == "linux-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: ffbdd0d687b0b9b4b943741c6164b9ecd89282516a684cfeeea67f86848eaa3d
+            sha256: 9221bd0c88edbb4fab28dd47ed501219476708a2303eaba89986fad2e87039c0
             target_directory: zig-bootstrap
       - if: build_platform == "linux-aarch64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: c19846f3de5dd3299434acfe3097c8de04452d97f0820a636a9d27a08a8344ba
+            sha256: eefacad09cd6aad9b7ff3a30ee07eca076a3a5c722a6474315d217bf10896d69
             target_directory: zig-bootstrap
       - if: build_platform == "osx-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 323970148ef3d889f1cfc685fe6089d1280fc8b9e501a6ef26ee2db3b615a2bf
+            sha256: f5ef1f3d7faf6cbc1ed4a67585cf843bf20ac7415390559973ac77666950a7ce
             target_directory: zig-bootstrap
       - if: build_platform == "osx-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 4c9463d9d462b3e33fa999107ace496d7e08fc3dfc1f75dcf66c87de20956065
+            sha256: 1ed7d19dd9fa3ebec6ebe138383abe6f0a6dccb0a57eaeb379311831c4113873
             target_directory: zig-bootstrap
       - if: build_platform == "win-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: de7ecdd8d0db70915ba2c186eecd93979e7e4e8f7571be127fb8308490c86256
+            sha256: 2be633b36bcb092a374d7db4f2b4e4af71cf5befec7259391e80685048b1f0f1
             target_directory: zig-bootstrap
       - if: build_platform == "win-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: c98d589eeca1cb0e01b79d84f518bf9f9e5fdd0ebd216a985cf963acc0b868cc
+            sha256: b494f2c81dba6a54d1a20ef3d0809f5b749c4587eb8f5ea3e4d7c642fa5e7f40
             target_directory: zig-bootstrap
 
 build:
@@ -898,6 +898,31 @@ outputs:
                 - python >=3.10
               run:
                 - llvm-tools ${{ llvm_version }}.*
+
+          # unix-hosted win-64 gnu: real C link through ZIG_MINGW_SYSROOT mode (m2w64 sysroot + libgcc)
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
+                ZIG_TEST_GNU_VARIANT: ${{ "1" if xc_gnu else "" }}
+              content:
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - python testing/test_mingw_sysroot_real.py
+                  else:
+                    - echo "SKIP mingw sysroot real link (not unix-hosted gnu win-64)"
+            files:
+              recipe:
+                - testing/test_mingw_sysroot_real.py
+            requirements:
+              build:
+                - python >=3.10
+              run:
+                - llvm-tools ${{ llvm_version }}.*
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - m2w64-sysroot_win-64
+                    - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
+                    - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
 
           # Verify <triplet>-zig-windres wrapper: -o flag translation works
           - script:
