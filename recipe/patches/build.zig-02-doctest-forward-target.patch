@@ -9,8 +9,8 @@
  
      const doctest_exe = b.addExecutable(.{
          .name = "doctest",
-@@ -51,8 +53,8 @@
-         }),
+@@ -52,8 +54,8 @@
+         .zig_lib_dir = b.path("lib"),
      });
  
 -    const langref_file = try generateLangRef(b, doctest_exe, "doc/langref");
@@ -20,7 +20,7 @@
      const install_langref = b.addInstallFileWithDir(langref_file, .prefix, "doc/langref.html");
      const install_build_docs = b.addInstallFileWithDir(build_docs_file, .prefix, "doc/build.html");
      const check_langref = superHtmlCheck(b, langref_file);
-@@ -1669,7 +1671,7 @@
+@@ -1676,7 +1678,7 @@
      "LLVMXtensaInfo",
  };
  
@@ -29,10 +29,10 @@
      const io = b.graph.io;
      const arena = b.graph.arena;
  
-@@ -1722,6 +1724,9 @@
+@@ -1729,6 +1731,9 @@
  
          cmd.addArg("-o");
-         _ = wf.addCopyFile(cmd.addOutputFileArg(out_sub_path), out_sub_path);
+         _ = wf.addCopyFile(cmd.addOutputFileArg2(out_sub_path, .{}), out_sub_path);
 +        if (doctest_target) |dt| {
 +            cmd.addArgs(&.{ "--default-target", dt });
 +        }

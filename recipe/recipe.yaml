@@ -9,8 +9,8 @@ context:
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
   snapshot: "1926+f34eb1057"
-  snapshot_ref: "1708"
-  build_ref: "17080"
+  snapshot_ref: "1851"
+  build_ref: "18510"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
   zig_impl_run_pin: ' ${{ bootstrap_version }}.* *_${{ snapshot_ref }}_*'  # bracket-free: libmamba misparses
 
@@ -26,7 +26,7 @@ context:
   llvm_src_version: "23.1.3"
   llvm_version: ${{ llvm_src_version | split(".") | first }}
 
-  bootstrap_via_upstream: true
+  bootstrap_via_upstream: false
 
   # conda-forge MinGW GCC used by the win-64 zig-cxx libstdc++ route
   mingw_gcc_version: "16.2"
