@@ -899,6 +899,31 @@ outputs:
               run:
                 - llvm-tools ${{ llvm_version }}.*
 
+          # unix-hosted win-64 gnu: real C link through ZIG_MINGW_SYSROOT mode (m2w64 sysroot + libgcc)
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_win else "" }}  # rattler-build#2781
+                ZIG_TEST_GNU_VARIANT: ${{ "1" if xc_gnu else "" }}
+              content:
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - python testing/test_mingw_sysroot_real.py
+                  else:
+                    - echo "SKIP mingw sysroot real link (not unix-hosted gnu win-64)"
+            files:
+              recipe:
+                - testing/test_mingw_sysroot_real.py
+            requirements:
+              build:
+                - python >=3.10
+              run:
+                - llvm-tools ${{ llvm_version }}.*
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - m2w64-sysroot_win-64
+                    - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
+                    - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
+
           # Verify <triplet>-zig-windres wrapper: -o flag translation works
           - script:
               env:
