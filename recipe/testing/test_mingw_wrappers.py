@@ -254,9 +254,41 @@ def _check_sysroot(cc, td):
     results.append(_sysroot_case("arch", p.returncode != 0 and "x86_64 only" in p.stderr, p.stderr[:300]))
     cxx = cc.parent / (PREFIX_NAME + "g++")
     p = _run_sysroot(cxx, td, ["-c", "hello.c"], fake)
-    results.append(_sysroot_case("cxx", p.returncode != 0 and "C only" in p.stderr, p.stderr[:300]))
+    ok = p.returncode != 0 and "libstdcxx-devel_win-64" in p.stderr
+    results.append(_sysroot_case("cxx-missing-libstdcxx", ok, p.stderr[:300]))
     results.append(_check_gcc_libdir(cc, td, fake, base))
+    results.append(_check_cxx_argv(cxx, td, fake, base))
     return all(results)
+
+
+def _check_cxx_argv(cxx, td, fake, base):
+    gdir = fake.parents[1] / "lib" / "gcc" / "x86_64-w64-mingw32" / "16.2.0"
+    (gdir / "include" / "c++").mkdir(parents=True, exist_ok=True)
+
+    fakecl = Path(td, "argvclang")
+    fakecl.write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\n')
+    fakecl.chmod(0o755)
+    env = dict(os.environ, ZIG_MINGW_SYSROOT=str(fake), ZIG_MINGW_CLANG=str(fakecl))
+
+    def argv(args):
+        p = subprocess.run([str(cxx)] + args, cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S, env=env)
+        return p.returncode, [x[4:] for x in p.stdout.splitlines() if x.startswith("ARG:")]
+
+    bad = []
+    flags = ["--driver-mode=g++", "-nostdlib++", "-I%s/include/c++" % gdir, "-I%s/include/c++/x86_64-w64-mingw32" % gdir]
+    rc, a = argv(["-c", "hello.c", "-o", "x.o"])
+    bad += ["compile rc=%d" % rc] if rc else []
+    bad += ["compile lacks %s" % f for f in flags if f not in a]
+    bad += ["libstdc++ on -c"] if any("libstdc++" in x for x in a) else []
+    rc, a = argv(base[1:])
+    bad += ["link rc=%d" % rc] if rc else []
+    bad += ["link lacks %s" % f for f in flags if f not in a]
+    bad += ["link lacks libstdc++.dll.a"] if "%s/libstdc++.dll.a" % gdir not in a else []
+    rc, a = argv(base[1:] + ["-static"])
+    bad += ["static rc=%d" % rc] if rc else []
+    bad += ["static lacks libstdc++.a"] if "%s/libstdc++.a" % gdir not in a else []
+    bad += ["static has dll.a"] if any(x.endswith("libstdc++.dll.a") for x in a) else []
+    return _sysroot_case("cxx-argv", not bad, "", " ".join(bad))
 
 
 def _check_gcc_libdir(cc, td, fake, base):

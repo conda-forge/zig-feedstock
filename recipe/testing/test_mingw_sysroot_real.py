@@ -1,8 +1,8 @@
 """Probe: x86_64-w64-mingw32-cc in ZIG_MINGW_SYSROOT mode against the real conda-forge mingw sysroot.
 
 Links a C program that needs libgcc (__udivti3), checks the PE and its imports (UCRT, no
-msvcrt/vcruntime/libgcc_s), that the gcc libdir is link-only, and that C++ is rejected.
-Never executes the .exe. Skips unless the gnu x86_64 variant and the sysroot are present.
+msvcrt/vcruntime/libgcc_s), that the gcc libdir is link-only, and C++ dynamic and -static links.
+Runs the static C++ exe under wine only when wine is on PATH. Skips unless the gnu x86_64 variant and the sysroot are present.
 """
 
 import os
@@ -28,7 +28,22 @@ SRC = (
     "    return 0;\n"
     "}\n"
 )
-LINK_FLAGS = ["-O1", "-Wl,--hash-size=31", "-Wl,--disable-dynamicbase", "-fno-sanitize=undefined"]
+EXC_MSG = "caught-boom"
+CFUNC_SRC = "int cfunc(int x) { return x * 2; }\n"
+CXX_SRC = (
+    "#include <iostream>\n#include <stdexcept>\n#include <string>\n#include <vector>\n"
+    'extern "C" int cfunc(int);\n'
+    "int main() {\n"
+    '    std::vector<std::string> v{"a", "b"};\n'
+    "    try {\n"
+    '        if (cfunc((int)v.size()) == 4) throw std::runtime_error("%s");\n'
+    "    } catch (const std::runtime_error &e) {\n"
+    '        std::cout << e.what() << std::endl;\n'
+    "    }\n"
+    "    return 0;\n"
+    "}\n"
+) % EXC_MSG
+LINK_FLAGS =["-O1", "-Wl,--hash-size=31", "-Wl,--disable-dynamicbase", "-fno-sanitize=undefined"]
 
 
 def _pe_header(exe):
@@ -102,13 +117,44 @@ def _case_libdir_link_only(cc, td, sysroot):
     return _report("gcc-libdir-link-only", bad, p.stderr)
 
 
-def _case_cxx_rejected(cc, td, sysroot):
+def _cxx_build(cc, td, sysroot, exe, extra):
+    Path(td, "cfunc.c").write_text(CFUNC_SRC)
+    Path(td, "hello.cpp").write_text(CXX_SRC)
+    p = _run(cc, td, ["-c", "cfunc.c", "-o", "cfunc.o"], sysroot)
+    if p.returncode != 0:
+        return p
     cxx = cc.parent / (TRIPLET + "-c++")
-    p = _run(cxx, td, ["-c", "u128.c", "-o", "x.o"], sysroot)
-    bad = []
-    bad += ["rc=0"] if p.returncode == 0 else []
-    bad += ["stderr lacks 'supports C only'"] if "supports C only" not in p.stderr else []
-    return _report("cxx-rejected", bad, p.stderr)
+    return _run(cxx, td, ["hello.cpp", "cfunc.o", "-o", exe] + extra + LINK_FLAGS, sysroot)
+
+
+def _case_cxx_dynamic(cc, td, sysroot):
+    p = _cxx_build(cc, td, sysroot, "cxxdyn.exe", [])
+    if p.returncode != 0:
+        return _report("cxx-dynamic", ["rc=%d" % p.returncode], p.stderr)
+    bad = [b for b in _check_exe(td, Path(td, "cxxdyn.exe")) if "libgcc_s_seh" not in b]
+    out = _imports("cxxdyn.exe", td) or ""
+    bad += ["no %s import" % d for d in ("libstdc++-6.dll", "libgcc_s_seh-1.dll") if d not in out]
+    return _report("cxx-dynamic", bad)
+
+
+def _case_cxx_static(cc, td, sysroot):
+    p = _cxx_build(cc, td, sysroot, "cxxstat.exe", ["-static"])
+    if p.returncode != 0:
+        return _report("cxx-static", ["rc=%d" % p.returncode], p.stderr)
+    bad = [b for b in _check_exe(td, Path(td, "cxxstat.exe")) if "libgcc_s_seh" not in b]
+    out = _imports("cxxstat.exe", td) or ""
+    bad += ["imports %s" % d for d in ("libstdc++", "libgcc", "libwinpthread") if d in out]
+    return _report("cxx-static", bad)
+
+
+def _case_cxx_wine(td):
+    wine = shutil.which("wine")
+    if not wine:
+        print("MINGW-SYSROOT-REAL cxx-wine: SKIP no wine on PATH")
+        return True
+    p = subprocess.run([wine, "cxxstat.exe"], cwd=td, capture_output=True, text=True, timeout=TIMEOUT_S)
+    bad = [] if EXC_MSG in p.stdout else ["output lacks %r" % EXC_MSG]
+    return _report("cxx-wine", bad, p.stdout + p.stderr)
 
 
 def main():
@@ -130,7 +176,9 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         results = [_case_link(cc, td, sysroot)]
         results.append(_case_libdir_link_only(cc, td, sysroot))
-        results.append(_case_cxx_rejected(cc, td, sysroot))
+        results.append(_case_cxx_dynamic(cc, td, sysroot))
+        results.append(_case_cxx_static(cc, td, sysroot))
+        results.append(_case_cxx_wine(td))
     return 0 if all(results) else 1
 
 

@@ -714,10 +714,10 @@ static int sysroot_check_file(const char *root, const char *rel) {
     return 0;
 }
 
-/* "-L<root>/../../lib/gcc/x86_64-w64-mingw32/<highest version>" with the two
+/* "<root>/../../lib/gcc/x86_64-w64-mingw32/<highest version>" with the two
  * parents trimmed from root (<win>/Library/x86_64-w64-mingw32/sysroot); libgcc*.a
- * lives outside the sysroot. malloc'd; NULL when no such dir exists. */
-static char *sysroot_gcc_lflag(const char *root) {
+ * and libstdc++ live outside the sysroot. malloc'd; NULL when no such dir exists. */
+static char *sysroot_gcc_dir(const char *root) {
     static const char sub[] = "/lib/gcc/x86_64-w64-mingw32";
     char base[PATH_MAX], best[256] = "", *flag, *s;
     struct dirent *e;
@@ -749,10 +749,26 @@ static char *sysroot_gcc_lflag(const char *root) {
     closedir(d);
     if (!best[0])
         return NULL;
-    flag = (char *)malloc(strlen(base) + strlen(best) + 4);
+    flag = (char *)malloc(strlen(base) + strlen(best) + 2);
     if (flag)
-        sprintf(flag, "-L%s/%s", base, best);
+        sprintf(flag, "%s/%s", base, best);
     return flag;
+}
+
+/* "<pre><dir><rel>" malloc'd, or NULL. */
+static char *path_join(const char *pre, const char *dir, const char *rel) {
+    char *p = (char *)malloc(strlen(pre) + strlen(dir) + strlen(rel) + 1);
+    if (p)
+        sprintf(p, "%s%s%s", pre, dir, rel);
+    return p;
+}
+
+static int args_has(char *const *args, int n, const char *a, const char *b) {
+    int i;
+    for (i = 0; i < n; i++)
+        if (str_eq(args[i], a) || str_eq(args[i], b))
+            return 1;
+    return 0;
 }
 
 /* 1 when the args compile/preprocess only (no link step). */
@@ -771,16 +787,13 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     const char *root = getenv("ZIG_MINGW_SYSROOT");
     const char *ext = getenv("ZIG_MINGW_CLANG");
     const char *clang, *tgt, *dash, *libdir = NULL, *ld = NULL;
-    char **out, *sr, *ldarg = NULL, *gl;
+    char **out, *sr, *ldarg = NULL, *gdir, *gl = NULL;
+    char *cxx1 = NULL, *cxx2 = NULL;
     size_t srlen;
-    int i, n = 0;
+    int i, n = 0, links, is_static;
 
     if (!root || !*root || !raw_eff_win_gnu(argv + 1, argc - 1))
         return -1;
-    if (mode_is_cxx) {
-        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports C only (no C++ runtime in the sysroot)\n");
-        return 1;
-    }
     tgt = raw_target(argv + 1, argc - 1);
     if (!tgt)
         tgt = zig_target;
@@ -792,6 +805,24 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     if (!sysroot_check_file(root, "/usr/include/_mingw.h") ||
         !sysroot_check_file(root, "/usr/lib/crt2.o"))
         return 1;
+    links = !args_no_link(argv + 1, argc - 1);
+    gdir = sysroot_gcc_dir(root);
+    if (mode_is_cxx) {
+        char *inc = gdir ? path_join("", gdir, "/include/c++") : NULL;
+        if (!inc || access(inc, R_OK) != 0) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT C++ mode: missing %s (install libstdcxx-devel_win-64)\n",
+                    inc ? inc : "<gcc dir>/include/c++");
+            return 1;
+        }
+        free(inc);
+        cxx1 = path_join("-I", gdir, "/include/c++");
+        cxx2 = path_join("-I", gdir, "/include/c++/x86_64-w64-mingw32");
+        if (!cxx1 || !cxx2) {
+            fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+            return 1;
+        }
+    }
+    is_static = args_has(argv + 1, argc - 1, "-static", "-static-libstdc++");
     if (ext && *ext) {
         clang = ext;
     } else {
@@ -809,7 +840,7 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     }
     srlen = strlen("--sysroot=") + strlen(root) + strlen("/usr") + 1;
     sr = (char *)malloc(srlen);
-    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 12));
+    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 24));
     if (ld)
         ldarg = (char *)malloc(strlen("--ld-path=") + strlen(ld) + 1);
     if (!sr || !out || (ld && !ldarg)) {
@@ -837,6 +868,10 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
             break;
     if (i == argc)
         out[n++] = (char *)"-fno-addrsig";
+    if (mode_is_cxx) {
+        out[n++] = (char *)"--driver-mode=g++";
+        out[n++] = (char *)"-nostdlib++";
+    }
     for (i = 1; i < argc; i++) {
         char *s = argv[i], *r;
         int tv = 0, drop = 0;
@@ -859,9 +894,32 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
             continue;
         out[n++] = s;
     }
+    /* -I, not -isystem: libstdc++'s #include_next <stdlib.h> must still find the libc */
+    if (mode_is_cxx) {
+        out[n++] = cxx1;
+        out[n++] = cxx2;
+    }
     /* after caller args so their -L wins */
-    if (!args_no_link(argv + 1, argc - 1) && (gl = sysroot_gcc_lflag(root)) != NULL)
+    if (links && gdir && (gl = path_join("-L", gdir, "")) != NULL)
         out[n++] = gl;
+    /* full paths, not -l: the link needs these exact files */
+    if (mode_is_cxx && links && gdir) {
+        for (i = 1; i < argc; i++)
+            if (starts_with(argv[i], "-x"))
+                break;
+        if (i < argc) {
+            out[n++] = (char *)"-x";
+            out[n++] = (char *)"none";
+        }
+        if (is_static) {
+            out[n++] = path_join("", gdir, "/libstdc++.a");
+            out[n++] = path_join("", gdir, "/libgcc_eh.a");
+        } else {
+            out[n++] = path_join("", gdir, "/libstdc++.dll.a");
+            out[n++] = path_join("", gdir, "/libgcc_s.a");
+            out[n++] = path_join("", root, "/usr/lib/libwinpthread.dll.a");
+        }
+    }
     out[n] = NULL;
     if (strchr(clang, '/'))
         execv(clang, out);
