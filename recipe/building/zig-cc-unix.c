@@ -929,6 +929,29 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     return 127;
 }
 
+/* Last caller -target/-target=/--target= in argv, else the baked target. */
+static const char *caller_effective_target(int argc, char *argv[]) {
+    const char *t = zig_target;
+    int i;
+    for (i = 1; i < argc; i++) {
+        if (str_eq(argv[i], "-target") && i + 1 < argc)
+            t = argv[++i];
+        else if (starts_with(argv[i], "--target="))
+            t = argv[i] + 9;
+        else if (starts_with(argv[i], "-target="))
+            t = argv[i] + 8;
+    }
+    return t;
+}
+
+/* Windows targets: drop CONDA_BUILD_SYSROOT so nothing downstream sees it. */
+static int drop_sysroot_for_windows(int argc, char *argv[]) {
+    if (strstr(caller_effective_target(argc, argv), "-windows") == NULL)
+        return 0;
+    unsetenv("CONDA_BUILD_SYSROOT");
+    return 1;
+}
+
 static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
                   int argc, char *argv[]) {
     int i;
@@ -950,14 +973,18 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
      * see _translate.inc's zig_tr_print_sysroot); the -isysroot/-L
      * flag group below is gated separately on zig_sysroot_is_dir(). */
     int target_is_native = str_eq(zig_target, "native");
-    const char *sysroot = zig_resolve_sysroot(conda_prefix, ZIG_TARGET_ARCH, target_is_native);
+    const char *sysroot = drop_sysroot_for_windows(argc, argv)
+        ? ""
+        : zig_resolve_sysroot(conda_prefix, ZIG_TARGET_ARCH, target_is_native);
 
     /* Exactly 6 slots: -isysroot, <sr>, and 4 -L flags -- a fixed,
      * known count (not a guessed bound), mirroring bash's fixed
      * 6-element _sysroot_flags group at :36. */
     const char *sysroot_flags[6];
     int n_sysroot_flags = 0;
-    if (zig_sysroot_is_dir(sysroot)) {
+    /* Windows targets never use the linux CONDA_BUILD_SYSROOT (mingw
+     * sysroot mode returned above and is separate). */
+    if (strstr(zig_target, "-windows") == NULL && zig_sysroot_is_dir(sysroot)) {
         sysroot_flags[n_sysroot_flags++] = "-isysroot";
         sysroot_flags[n_sysroot_flags++] = sysroot;
         sysroot_flags[n_sysroot_flags++] = build_l_flag(sysroot, "/usr/lib64");
@@ -1540,8 +1567,9 @@ static int run_windres(const char *rc_bin, const char *prog, int argc, char *arg
  * unifying it is a behavior change and belongs in its own commit. */
 static int run_asm(const char *zig_bin, const char *prog, int argc, char *argv[]) {
     int target_is_native = str_eq(zig_target, "native");
-    const char *sysroot = zig_resolve_sysroot(getenv("CONDA_PREFIX"),
-                                              ZIG_TARGET_ARCH, target_is_native);
+    const char *sysroot = drop_sysroot_for_windows(argc, argv)
+        ? ""
+        : zig_resolve_sysroot(getenv("CONDA_PREFIX"), ZIG_TARGET_ARCH, target_is_native);
     int have_sysroot = zig_sysroot_is_dir(sysroot);
 
     /* zig_bin, "cc", "-target", <t>, "-mcpu=baseline", [-isysroot, <sr>],

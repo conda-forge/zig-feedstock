@@ -108,7 +108,7 @@ TRACKED under `recipe/`, shipping with the feedstock: `PATCH_MAINTENANCE.md`
 
 UNTRACKED and deliberately local, never committed: `ZIG_RECIPE_LLM_REFERENCE.md`
 (repo root), `recipe/SNAPSHOT_TRIAGE.md`, `recipe/IMPROVEMENTS.md`. Same
-reasoning as `check_patch_relevancy.sh` staying local-only (section 13):
+reasoning as `check_patch_relevancy.sh` living outside the repo, in the zig-snapshot-triage skill (section 13):
 these are working documents, not shippable method or fact records.
 
 ## 9. Writing a drop-when condition
@@ -212,8 +212,9 @@ there must stay short -- prose justification belongs in `recipe/NOTES.md`.
 So the move is source five -> the tracked prose doc, not source four.
 
 Not every local artifact here is promoted, and that is deliberate:
-`check_patch_relevancy.sh` stays local-only at the repo root by design,
-not as a leftover of an old untracked layout.
+`check_patch_relevancy.sh` lives in the zig-snapshot-triage skill
+(outside the repo, not committed) by design, not as a leftover of an
+old untracked layout.
 
 ## 14. Retirement is not monotonic -- it can orphan neighbours
 
