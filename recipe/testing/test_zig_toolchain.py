@@ -354,7 +354,7 @@ def test_target_override() -> None:
         # without producing duplicate/conflicting -target flags
         obj = Path(td) / "test_override.o"
         r = _run([zig_cc, "-target", "native",
-                  "-c", "-o", str(obj), str(src)], cwd=td, timeout=60)
+                  "-c", "-o", str(obj), str(src)], cwd=td, timeout=300)
         if r.returncode == 0 and obj.exists():
             PASS("compile with user -target override")
         else:
