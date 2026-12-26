@@ -2,13 +2,13 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 19260
+  build_number: 20150
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
-  snapshot: "1926+f34eb1057"
+  snapshot: "2015+515fccac4"
   snapshot_ref: "1851"
   build_ref: "18510"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
@@ -194,7 +194,7 @@ recipe:
 
 source:
   - url: https://ziglang.org/builds/zig-${{ version }}-dev.${{ snapshot }}.tar.xz
-    sha256: 4fd382c78a6970d39bef0d5951b64095beb0adf832c9a85b9974a74d786b22b7
+    sha256: 3030d3cbc8fba28702e13094f99556fbb81774e1b267f017e882fa04be1a0608
     patches:
       # See recipe/NOTES.md 1.1.
       - patches/Lld.zig-macho-lld-support.patch
@@ -283,32 +283,32 @@ source:
       - if: build_platform == "linux-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 9221bd0c88edbb4fab28dd47ed501219476708a2303eaba89986fad2e87039c0
+            sha256: 2e4573a2c5f344f4c32a3ba61488dba126aaf6c2e1b178b9ed8e7b01370ba5ea
             target_directory: zig-bootstrap
       - if: build_platform == "linux-aarch64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: eefacad09cd6aad9b7ff3a30ee07eca076a3a5c722a6474315d217bf10896d69
+            sha256: 1b3cad9bb31eb8fbfb6a2f32c6b036903124853d6036d661ef45d6d5b070c27b
             target_directory: zig-bootstrap
       - if: build_platform == "osx-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: f5ef1f3d7faf6cbc1ed4a67585cf843bf20ac7415390559973ac77666950a7ce
+            sha256: b855245a1020c8524d9d95eab4b8784e9f693f654ff0e6cec862ccfc23ee51f7
             target_directory: zig-bootstrap
       - if: build_platform == "osx-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 1ed7d19dd9fa3ebec6ebe138383abe6f0a6dccb0a57eaeb379311831c4113873
+            sha256: 390dea964ece1b34656a4aac4366b51410399d7be2520cf36c2b632fd95b54f2
             target_directory: zig-bootstrap
       - if: build_platform == "win-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: 2be633b36bcb092a374d7db4f2b4e4af71cf5befec7259391e80685048b1f0f1
+            sha256: 3e4e3362fdc3dd9d048424e8e11b8c67e16b28cc7c451b3b2aa25dfd7935d4b0
             target_directory: zig-bootstrap
       - if: build_platform == "win-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: b494f2c81dba6a54d1a20ef3d0809f5b749c4587eb8f5ea3e4d7c642fa5e7f40
+            sha256: ca3a880ea0c3d10d13b12f1a767dec51f72fc43ca98999d1a848c1f1b59ba3e9
             target_directory: zig-bootstrap
 
 build:
