@@ -30,6 +30,10 @@
  * the ppc64le + LLD warning, the GCC-only post-translation drops, and the macOS
  * deployment-target rewrite) remains there.
  *
+ * Opt-in mingw (win-64): ZIG_WIN_ABI=gnu swaps a baked -windows-msvc target
+ * to -windows-gnu; the <arch>-w64-mingw32-{gcc,g++,cc,c++,cpp} names force
+ * <arch>-windows-gnu (mingw_mode).  ZIG_MINGW_SYSROOT routes to clang.
+ *
  * Placeholders replaced at install time:
  *   ZIG_BIN          - baked zig path.  NOTE: install bakes the LITERAL
  *                      "${CONDA_PREFIX}/bin/<triplet>-zig"; C cannot expand
@@ -66,6 +70,24 @@ static int ends_with(const char *s, const char *suffix) {
     return ls >= lx && strcmp(s + (ls - lx), suffix) == 0;
 }
 
+/* malloc'd "<arch>-windows-gnu" for an ABI-less windows or w64-mingw32 target, else NULL */
+static char *gnu_target_for(const char *t) {
+    int mingw = strstr(t, "w64-mingw32") != NULL;
+    int bare = strstr(t, "windows") != NULL && strstr(t, "-msvc") == NULL &&
+               strstr(t, "-gnu") == NULL && strstr(t, "-itanium") == NULL &&
+               strstr(t, "mingw") == NULL;
+    if (!mingw && !bare)
+        return NULL;
+    const char *dash = strchr(t, '-');
+    size_t alen = dash ? (size_t)(dash - t) : strlen(t);
+    char *r = (char *)malloc(alen + sizeof("-windows-gnu"));
+    if (!r)
+        return NULL;
+    memcpy(r, t, alen);
+    memcpy(r + alen, "-windows-gnu", sizeof("-windows-gnu"));
+    return r;
+}
+
 /* -all_load applies to archives actually present on the link line; mirrors
  * bash's `[[ "$_a" == *.a ]] && [[ -f "$_a" ]]`
  * (_zig-force-load-common.sh:66). */
@@ -76,6 +98,28 @@ static int is_regular_file(const char *path) {
 
 static int str_eq(const char *a, const char *b) {
     return strcmp(a, b) == 0;
+}
+
+/* Effective target: ZIG_TARGET, or *-windows-gnu (opt-in mingw, see
+ * select_gnu_target and mode_from_argv0). */
+static const char *zig_target = ZIG_TARGET;
+
+/* ZIG_WIN_ABI=gnu swaps a baked *-windows-msvc target to *-windows-gnu;
+ * force != 0 selects <arch>-windows-gnu outright.  Inert for other targets. */
+static void select_gnu_target(int force) {
+    static char buf[128];
+    const char *sfx = "-windows-msvc";
+    const char *abi = getenv("ZIG_WIN_ABI");
+    const char *baked = ZIG_TARGET;
+    size_t tl = strlen(baked), sl = strlen(sfx);
+    if (force) {
+        zig_target = ZIG_TARGET_ARCH "-windows-gnu";
+        return;
+    }
+    if (!abi || strcmp(abi, "gnu") != 0 || tl <= sl || strcmp(baked + tl - sl, sfx) != 0)
+        return;
+    if (snprintf(buf, sizeof buf, "%.*s-windows-gnu", (int)(tl - sl), baked) > 0)
+        zig_target = buf;
 }
 
 /* -Wl,-O[0-9]* glob: literal "-Wl,-O" followed by at least one digit,
@@ -175,6 +219,120 @@ static int is_post_translate_drop(const char *arg) {
            starts_with(arg, "-stdlib=") ||                                        /* :148 */
            str_eq(arg, "-lgcc_eh") || str_eq(arg, "-lgcc_s") ||                   /* :152 */
            str_eq(arg, "-l:libpthread.a") || is_l_libpthread_so(arg);             /* :158 */
+}
+
+#define DYNBASE_OLD "--disable-dynamicbase"
+#define DYNBASE_NEW "--no-dynamicbase"
+
+/* 1 on aarch64 targets: ASLR is mandatory on Windows ARM64, so
+ * --disable-dynamicbase is dropped instead of renamed. */
+static int dynbase_drop = 0;
+
+/* GNU-ld-only options zig's lld rejects: --hash-size[=N], --reduce-memory-overheads,
+ * and the PE flags R7 drops standalone (mirrored for comma lists / -Xlinker).
+ * Returns 1 if dropped; *takes_val = 1 for the bare "--hash-size" (value follows). */
+static int is_gnu_ld_only(const char *s, int *takes_val) {
+    *takes_val = str_eq(s, "--hash-size");
+    return *takes_val || starts_with(s, "--hash-size=") ||
+           str_eq(s, "--reduce-memory-overheads") ||
+           str_eq(s, "--enable-auto-import") || str_eq(s, "--disable-auto-import") ||
+           str_eq(s, "--no-high-entropy-va") || str_eq(s, "--disable-high-entropy-va");
+}
+
+/* -Wl,a,--disable-dynamicbase,b -> malloc'd copy with that element renamed and
+ * GNU-ld-only elements removed; NULL when nothing to rewrite.  *drop = 1 when
+ * the whole arg ends up empty. */
+static char *wl_rewrite(const char *arg, int *drop) {
+    size_t lo = strlen(DYNBASE_OLD), ln = strlen(DYNBASE_NEW);
+    const char *p;
+    char *out, *w;
+    int hit = 0, kept = 0, skip_val = 0;
+    *drop = 0;
+    if (!starts_with(arg, "-Wl,") || !(out = (char *)malloc(strlen(arg) + 1)))
+        return NULL;
+    p = arg + 4;
+    memcpy(out, arg, 4);
+    w = out + 4;
+    for (;;) {
+        const char *e = strchr(p, ',');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char elem[64];
+        int tv = 0, skip = skip_val;
+        skip_val = 0;
+        if (!skip && n < sizeof(elem)) {
+            memcpy(elem, p, n);
+            elem[n] = '\0';
+            if (is_gnu_ld_only(elem, &tv)) {
+                skip = 1;
+                skip_val = tv;
+            } else if (dynbase_drop && str_eq(elem, DYNBASE_OLD)) {
+                skip = 1;
+            }
+        }
+        if (skip) {
+            hit = 1;
+        } else {
+            if (kept++)
+                *w++ = ',';
+            if (n == lo && strncmp(p, DYNBASE_OLD, lo) == 0) {
+                memcpy(w, DYNBASE_NEW, ln);
+                w += ln;
+                hit = 1;
+            } else {
+                memcpy(w, p, n);
+                w += n;
+            }
+        }
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    *w = '\0';
+    if (!hit || !kept) {
+        free(out);
+        *drop = hit && !kept;
+        return NULL;
+    }
+    return out;
+}
+
+/* windows-gnu only: zig rejects --disable-dynamicbase (use --no-dynamicbase),
+ * -lucrt and -lchkstk_ms (compiler_rt provides ___chkstk_ms; UCRT is linked
+ * via api-ms-win-crt-*), and GNU-ld-only --hash-size/--reduce-memory-overheads.
+ * Rewrites/compacts in place; returns the new count. */
+static int windows_gnu_fixups(const char **a, int n) {
+    int i, wi = 0;
+    for (i = 0; i < n; i++) {
+        const char *s = a[i], *r;
+        int tv = 0, drop = 0;
+        if (str_eq(s, "-Xlinker") && i + 1 < n && is_gnu_ld_only(a[i + 1], &tv)) {
+            /* "-Xlinker --hash-size -Xlinker N" has a second pair */
+            if (tv && i + 3 < n && str_eq(a[i + 2], "-Xlinker"))
+                i += 2;
+            i++;
+            continue;
+        }
+        if (str_eq(s, "-lucrt") || str_eq(s, "-lchkstk_ms"))
+            continue;
+        if (str_eq(s, "-l") && i + 1 < n &&
+            (str_eq(a[i + 1], "ucrt") || str_eq(a[i + 1], "chkstk_ms"))) {
+            i++;
+            continue;
+        }
+        if (str_eq(s, DYNBASE_OLD) && wi > 0 && str_eq(a[wi - 1], "-Xlinker")) {
+            if (dynbase_drop) {
+                wi--;
+                continue;
+            }
+            s = DYNBASE_NEW;
+        }
+        else if ((r = wl_rewrite(s, &drop)) != NULL)
+            s = r;
+        else if (drop)
+            continue;
+        a[wi++] = s;
+    }
+    return wi;
 }
 
 /* Build a malloc'd "-L<sysroot><suffix>" flag. Exits the process on OOM
@@ -402,12 +560,423 @@ static const char **msvc_libc_args(const char *const *args, int n_args,
     return out;
 }
 
+/* ---- ZIG_MINGW_SYSROOT mode: windows-gnu C goes to LLVM clang + an m2w64
+ * sysroot instead of zig cc. ---- */
+
+/* Last caller target in the raw args, or NULL; a trailing -target is ignored. */
+static const char *raw_target(char *const *args, int n) {
+    int i;
+    const char *t = NULL;
+    for (i = 0; i < n; i++) {
+        if (str_eq(args[i], "-target")) {
+            if (i + 1 < n) t = args[++i];
+        } else if (starts_with(args[i], "--target=")) {
+            t = args[i] + 9;
+        }
+    }
+    return t;
+}
+
+/* Same verdict as the eff_win_gnu computation in run_cc, from the raw args. */
+static int raw_eff_win_gnu(char *const *args, int n) {
+    int wg = ends_with(zig_target, "-windows-gnu");
+    const char *t = raw_target(args, n);
+    if (!t)
+        return wg;
+    if (wg) {
+        char *g = gnu_target_for(t);
+        if (g) {
+            free(g);
+            return 1;
+        }
+    }
+    return ends_with(t, "-windows-gnu") || strstr(t, "w64-mingw32") != NULL ||
+           strstr(t, "windows-gnu") != NULL;
+}
+
+/* --hash-size[=N] / --reduce-memory-overheads over p[0..n); *tv = 1 when a value follows. */
+static int elem_is_hash(const char *p, size_t n, int *tv) {
+    *tv = n == 11 && memcmp(p, "--hash-size", 11) == 0;
+    return *tv || (n >= 12 && memcmp(p, "--hash-size=", 12) == 0) ||
+           (n == 25 && memcmp(p, "--reduce-memory-overheads", 25) == 0);
+}
+
+static int is_hash_or_rmo(const char *s, int *tv) {
+    return elem_is_hash(s, strlen(s), tv);
+}
+
+/* -Wl,a,b list minus the elements above and empty ones: malloc'd rebuilt arg,
+ * or NULL with *drop = 1 when nothing is left (or NULL, *drop = 0: not -Wl,). */
+static char *wl_strip_hash(const char *arg, int *drop) {
+    const char *p;
+    char *out, *w;
+    int kept = 0, skip_val = 0;
+    *drop = 0;
+    if (!starts_with(arg, "-Wl,"))
+        return NULL;
+    out = (char *)malloc(strlen(arg) + 1);
+    if (!out) {
+        fprintf(stderr, "zig-cc: out of memory\n");
+        exit(1);
+    }
+    memcpy(out, arg, 4);
+    w = out + 4;
+    for (p = arg + 4;;) {
+        const char *e = strchr(p, ',');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        int tv = 0, skip = skip_val;
+        skip_val = 0;
+        if (!skip && n && elem_is_hash(p, n, &tv)) {
+            skip = 1;
+            skip_val = tv;
+        }
+        if (!skip && n) {
+            if (kept++)
+                *w++ = ',';
+            memcpy(w, p, n);
+            w += n;
+        }
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    *w = '\0';
+    if (!kept) {
+        free(out);
+        *drop = 1;
+        return NULL;
+    }
+    return out;
+}
+
+/* ZIG_MINGW_LD, else an executable ld.lld beside the wrapper or in
+ * $CONDA_PREFIX/bin; NULL when none. Static storage. */
+static const char *sysroot_ld(void) {
+    static char buf[PATH_MAX];
+    char self[PATH_MAX];
+    const char *env = getenv("ZIG_MINGW_LD"), *cp;
+    char *slash;
+    int n;
+    if (env && *env)
+        return env;
+    if (zig_self_path(self, sizeof self) == 0 && (slash = strrchr(self, '/')) != NULL) {
+        *slash = '\0';
+        n = snprintf(buf, sizeof buf, "%s/ld.lld", self);
+        if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+            return buf;
+    }
+    cp = getenv("CONDA_PREFIX");
+    if (cp && *cp) {
+        n = snprintf(buf, sizeof buf, "%s/bin/ld.lld", cp);
+        if (n > 0 && (size_t)n < sizeof buf && access(buf, X_OK) == 0)
+            return buf;
+    }
+    return NULL;
+}
+
+/* zig lib dir (<prefix>/lib/zig) holding include/, found from the wrapper dir
+ * or $CONDA_PREFIX; used as clang's -resource-dir. NULL when none. */
+static const char *sysroot_zig_lib(void) {
+    static char buf[PATH_MAX], inc[PATH_MAX + 16];
+    char self[PATH_MAX];
+    const char *cp;
+    char *slash;
+    int n, m;
+    if (zig_self_path(self, sizeof self) == 0 && (slash = strrchr(self, '/')) != NULL) {
+        *slash = '\0';
+        n = snprintf(buf, sizeof buf, "%s/../lib/zig", self);
+        m = snprintf(inc, sizeof inc, "%s/include", buf);
+        if (n > 0 && (size_t)n < sizeof buf && m > 0 && (size_t)m < sizeof inc && access(inc, R_OK) == 0)
+            return buf;
+    }
+    cp = getenv("CONDA_PREFIX");
+    if (cp && *cp) {
+        n = snprintf(buf, sizeof buf, "%s/lib/zig", cp);
+        m = snprintf(inc, sizeof inc, "%s/include", buf);
+        if (n > 0 && (size_t)n < sizeof buf && m > 0 && (size_t)m < sizeof inc && access(inc, R_OK) == 0)
+            return buf;
+    }
+    return NULL;
+}
+
+static int sysroot_check_file(const char *root, const char *rel) {
+    char path[PATH_MAX + 64];
+    int n = snprintf(path, sizeof path, "%s%s", root, rel);
+    if (n > 0 && (size_t)n < sizeof path && access(path, R_OK) == 0)
+        return 1;
+    fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT=%s: missing %s%s\n", root, root, rel);
+    return 0;
+}
+
+/* "<root>/../../lib/gcc/x86_64-w64-mingw32/<highest version>" with the two
+ * parents trimmed from root (<win>/Library/x86_64-w64-mingw32/sysroot); libgcc*.a
+ * and libstdc++ live outside the sysroot. malloc'd; NULL when no such dir exists. */
+static char *sysroot_gcc_dir(const char *root) {
+    static const char sub[] = "/lib/gcc/x86_64-w64-mingw32";
+    char base[PATH_MAX], best[256] = "", *flag, *s;
+    struct dirent *e;
+    DIR *d;
+    size_t len = strlen(root);
+    int k;
+    if (len >= sizeof base - sizeof sub)
+        return NULL;
+    memcpy(base, root, len + 1);
+    for (k = 0; k < 2; k++) {
+        while (len > 1 && base[len - 1] == '/')
+            base[--len] = '\0';
+        if ((s = strrchr(base, '/')) == NULL || s == base)
+            return NULL;
+        *s = '\0';
+        len = (size_t)(s - base);
+    }
+    memcpy(base + len, sub, sizeof sub);
+    if ((d = opendir(base)) == NULL)
+        return NULL;
+    while ((e = readdir(d)) != NULL) {
+        const char *v = e->d_name;
+        size_t vl = strlen(v);
+        if (!vl || v[0] == '.' || strspn(v, "0123456789.") != vl || vl >= sizeof best)
+            continue;
+        if (!best[0] || version_cmp(v, best) > 0)
+            memcpy(best, v, vl + 1);
+    }
+    closedir(d);
+    if (!best[0])
+        return NULL;
+    flag = (char *)malloc(strlen(base) + strlen(best) + 2);
+    if (flag)
+        sprintf(flag, "%s/%s", base, best);
+    return flag;
+}
+
+/* "<pre><dir><rel>" malloc'd, or NULL. */
+static char *path_join(const char *pre, const char *dir, const char *rel) {
+    char *p = (char *)malloc(strlen(pre) + strlen(dir) + strlen(rel) + 1);
+    if (p)
+        sprintf(p, "%s%s%s", pre, dir, rel);
+    return p;
+}
+
+static int args_has(char *const *args, int n, const char *a, const char *b) {
+    int i;
+    for (i = 0; i < n; i++)
+        if (str_eq(args[i], a) || str_eq(args[i], b))
+            return 1;
+    return 0;
+}
+
+/* 1 when the args compile/preprocess only (no link step). */
+static int args_no_link(char *const *args, int n) {
+    int i;
+    for (i = 0; i < n; i++)
+        if (str_eq(args[i], "-c") || str_eq(args[i], "-S") || str_eq(args[i], "-E") ||
+            str_eq(args[i], "-M") || str_eq(args[i], "-MM") ||
+            str_eq(args[i], "-fsyntax-only"))
+            return 1;
+    return 0;
+}
+
+/* Returns -1 when sysroot mode does not apply, else the exit code (exec does
+ * not return on success). */
+static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, char *argv[]) {
+    const char *root = getenv("ZIG_MINGW_SYSROOT");
+    const char *ext = getenv("ZIG_MINGW_CLANG");
+    const char *clang, *tgt, *dash, *libdir = NULL, *ld = NULL;
+    char **out, *sr, *ldarg = NULL, *gdir, *gl = NULL;
+    char *cxx1 = NULL, *cxx2 = NULL;
+    size_t srlen;
+    int i, n = 0, links, is_static, no_default_libs = 0;
+
+    if (!root || !*root || !raw_eff_win_gnu(argv + 1, argc - 1))
+        return -1;
+    tgt = raw_target(argv + 1, argc - 1);
+    if (!tgt)
+        tgt = zig_target;
+    dash = strchr(tgt, '-');
+    if ((dash ? (size_t)(dash - tgt) : strlen(tgt)) != 6 || strncmp(tgt, "x86_64", 6) != 0) {
+        fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode supports x86_64 only; aarch64 sysroot mode is unsupported (got %s)\n", tgt);
+        return 1;
+    }
+    if (!sysroot_check_file(root, "/usr/include/_mingw.h") ||
+        !sysroot_check_file(root, "/usr/lib/crt2.o"))
+        return 1;
+    links = !args_no_link(argv + 1, argc - 1);
+    gdir = sysroot_gcc_dir(root);
+    if (mode_is_cxx) {
+        char *inc = gdir ? path_join("", gdir, "/include/c++") : NULL;
+        if (!inc || access(inc, R_OK) != 0) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT C++ mode: missing %s (install libstdcxx-devel_win-64)\n",
+                    inc ? inc : "<gcc dir>/include/c++");
+            return 1;
+        }
+        free(inc);
+        cxx1 = path_join("-I", gdir, "/include/c++");
+        cxx2 = path_join("-I", gdir, "/include/c++/x86_64-w64-mingw32");
+        if (!cxx1 || !cxx2) {
+            fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+            return 1;
+        }
+    }
+    is_static = args_has(argv + 1, argc - 1, "-static", "-static-libstdc++");
+    no_default_libs = args_has(argv + 1, argc - 1, "-nostdlib", "-nostdlib++") ||
+                      args_has(argv + 1, argc - 1, "-nodefaultlibs", "-nodefaultlibs");
+    if (ext && *ext) {
+        clang = ext;
+    } else {
+        clang = zig_bin;
+        libdir = sysroot_zig_lib();
+        ld = sysroot_ld();
+        if (!libdir) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode: lib/zig/include not found next to the wrapper or in CONDA_PREFIX\n");
+            return 1;
+        }
+        if (!ld) {
+            fprintf(stderr, "zig-cc: ZIG_MINGW_SYSROOT mode needs ld.lld next to the wrapper or ZIG_MINGW_LD\n");
+            return 1;
+        }
+    }
+    srlen = strlen("--sysroot=") + strlen(root) + strlen("/usr") + 1;
+    sr = (char *)malloc(srlen);
+    out = (char **)malloc(sizeof(char *) * (size_t)(argc + 24));
+    if (ld)
+        ldarg = (char *)malloc(strlen("--ld-path=") + strlen(ld) + 1);
+    if (!sr || !out || (ld && !ldarg)) {
+        fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+        return 1;
+    }
+    snprintf(sr, srlen, "--sysroot=%s/usr", root);
+    out[n++] = (char *)clang;
+    if (!(ext && *ext))
+        out[n++] = (char *)"clang";
+    out[n++] = (char *)"--target=x86_64-w64-mingw32";
+    out[n++] = sr;
+    if (libdir) {
+        out[n++] = (char *)"-resource-dir";
+        out[n++] = (char *)libdir;
+    }
+    out[n++] = (char *)"-fuse-ld=lld";
+    if (ldarg) {
+        sprintf(ldarg, "--ld-path=%s", ld);
+        out[n++] = ldarg;
+    }
+    /* GNU ld keeps .llvm_addrsig and yields an unloadable exe; behave like gcc */
+    for (i = 1; i < argc; i++)
+        if (str_eq(argv[i], "-faddrsig") || str_eq(argv[i], "-fno-addrsig"))
+            break;
+    if (i == argc)
+        out[n++] = (char *)"-fno-addrsig";
+    if (mode_is_cxx) {
+        out[n++] = (char *)"--driver-mode=g++";
+        out[n++] = (char *)"-nostdlib++";
+    }
+    for (i = 1; i < argc; i++) {
+        char *s = argv[i], *r;
+        int tv = 0, drop = 0;
+        if (str_eq(s, "-target")) {
+            if (i + 1 < argc)
+                i++;
+            continue;
+        }
+        if (starts_with(s, "-target=") || starts_with(s, "--target="))
+            continue;
+        if (str_eq(s, "-Xlinker") && i + 1 < argc && is_hash_or_rmo(argv[i + 1], &tv)) {
+            if (tv && i + 3 < argc && str_eq(argv[i + 2], "-Xlinker"))
+                i += 2;
+            i++;
+            continue;
+        }
+        if ((r = wl_strip_hash(s, &drop)) != NULL)
+            s = r;
+        else if (drop)
+            continue;
+        out[n++] = s;
+    }
+    /* -I, not -isystem: libstdc++'s #include_next <stdlib.h> must still find the libc */
+    if (mode_is_cxx) {
+        out[n++] = cxx1;
+        out[n++] = cxx2;
+    }
+    /* after caller args so their -L wins */
+    if (links && gdir) {
+        gl = path_join("-L", gdir, "");
+        if (!gl) {
+            fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+            return 1;
+        }
+        out[n++] = gl;
+    }
+    /* full paths, not -l: the link needs these exact files */
+    if (mode_is_cxx && links && gdir && !no_default_libs) {
+        const char *rt[3] = {NULL, NULL, NULL};
+        int k;
+        for (i = 1; i < argc; i++)
+            if (starts_with(argv[i], "-x"))
+                break;
+        if (i < argc) {
+            out[n++] = (char *)"-x";
+            out[n++] = (char *)"none";
+        }
+        if (is_static) {
+            rt[0] = "/libstdc++.a";
+            rt[1] = "/libgcc_eh.a";
+        } else {
+            rt[0] = "/libstdc++.dll.a";
+            rt[1] = "/libgcc_s.a";
+            rt[2] = "/usr/lib/libwinpthread.dll.a";
+        }
+        for (k = 0; k < 3 && rt[k]; k++) {
+            char *p = path_join("", k == 2 ? root : gdir, rt[k]);
+            if (!p) {
+                fprintf(stderr, "ERROR: zig-cc: malloc failed\n");
+                return 1;
+            }
+            out[n++] = p;
+        }
+    }
+    out[n] = NULL;
+    if (strchr(clang, '/'))
+        execv(clang, out);
+    else
+        execvp(clang, out);
+    fprintf(stderr, "zig-cc: cannot exec %s: %s\n", clang, strerror(errno));
+    return 127;
+}
+
+/* Last caller -target/-target=/--target= in argv, else the baked target. */
+static const char *caller_effective_target(int argc, char *argv[]) {
+    const char *t = zig_target;
+    int i;
+    for (i = 1; i < argc; i++) {
+        if (str_eq(argv[i], "-target") && i + 1 < argc)
+            t = argv[++i];
+        else if (starts_with(argv[i], "--target="))
+            t = argv[i] + 9;
+        else if (starts_with(argv[i], "-target="))
+            t = argv[i] + 8;
+    }
+    return t;
+}
+
+/* Windows targets: drop CONDA_BUILD_SYSROOT so nothing downstream sees it. */
+static int drop_sysroot_for_windows(int argc, char *argv[]) {
+    if (strstr(caller_effective_target(argc, argv), "-windows") == NULL)
+        return 0;
+    unsetenv("CONDA_BUILD_SYSROOT");
+    return 1;
+}
+
 /* zig-cc / zig-cxx.  Port of recipe/scripts/_zig-cc-common.sh.
  * argv is the FULL argv (argv[0] is the wrapper name); raw args start at 1,
  * exactly as before the multiplexer refactor. */
 static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
                   int argc, char *argv[]) {
     int i;
+
+    {
+        int sr = run_mingw_sysroot(zig_bin, mode_is_cxx, argc, argv);
+        if (sr >= 0)
+            return sr;
+    }
 
     const char *conda_prefix = getenv("CONDA_PREFIX");
 
@@ -420,7 +989,9 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
      * see _translate.inc's zig_tr_print_sysroot); the -isysroot/-L
      * flag group below is gated separately on zig_sysroot_is_dir(). */
     int target_is_native = str_eq(ZIG_TARGET, "native");
-    const char *sysroot = zig_resolve_sysroot(conda_prefix, ZIG_TARGET_ARCH, target_is_native);
+    const char *sysroot = drop_sysroot_for_windows(argc, argv)
+        ? ""
+        : zig_resolve_sysroot(conda_prefix, ZIG_TARGET_ARCH, target_is_native);
 
     /* Exactly 6 slots: -isysroot, <sr>, and 4 -L flags -- a fixed,
      * known count (not a guessed bound), mirroring bash's fixed
@@ -428,8 +999,8 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     const char *sysroot_flags[6];
     int n_sysroot_flags = 0;
     /* Windows targets never use a linux sysroot (the macos rewrite
-     * below cannot change this, so ZIG_TARGET is the final target). */
-    if (strstr(ZIG_TARGET, "-windows") == NULL && zig_sysroot_is_dir(sysroot)) {
+     * below cannot change this, so zig_target is the final target). */
+    if (strstr(zig_target, "-windows") == NULL && zig_sysroot_is_dir(sysroot)) {
         sysroot_flags[n_sysroot_flags++] = "-isysroot";
         sysroot_flags[n_sysroot_flags++] = sysroot;
         sysroot_flags[n_sysroot_flags++] = build_l_flag(sysroot, "/usr/lib64");
@@ -500,7 +1071,7 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
      * translator. ---- */
     zig_translate_profile profile;
     profile.is_win = 0;
-    profile.is_win_target = strstr(ZIG_TARGET, "-windows-") != NULL; /* :120 */
+    profile.is_win_target = strstr(zig_target, "-windows-") != NULL; /* :120 */
     profile.conda_prefix = conda_prefix;
     profile.zig_target_arch = ZIG_TARGET_ARCH;
     profile.sysroot = sysroot;
@@ -558,13 +1129,48 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
         filtered[fi++] = arg;
     }
     free(out_argv);
+    /* effective target: the caller's -target/--target= (last wins) else the baked one */
+    const char *eff_target = zig_target;
+    int eff_from_caller = 0;
+    int wrapper_win_gnu = ends_with(zig_target, "-windows-gnu");
+    for (i = 0; i < fi; i++) {
+        if (str_eq(filtered[i], "-target") && i + 1 < fi) {
+            i++;
+            char *g = wrapper_win_gnu ? gnu_target_for(filtered[i]) : NULL;
+            if (g)
+                filtered[i] = g;
+            eff_target = filtered[i];
+            eff_from_caller = 1;
+        } else if (starts_with(filtered[i], "--target=")) {
+            char *g = wrapper_win_gnu ? gnu_target_for(filtered[i] + 9) : NULL;
+            if (g) {
+                size_t gl = strlen(g);
+                char *full = (char *)malloc(gl + 10);
+                if (full) {
+                    memcpy(full, "--target=", 9);
+                    memcpy(full + 9, g, gl + 1);
+                    filtered[i] = full;
+                }
+                free(g);
+            }
+            eff_target = filtered[i] + 9;
+            eff_from_caller = 1;
+        }
+    }
+    int eff_win_gnu = eff_from_caller
+        ? (ends_with(eff_target, "-windows-gnu") || strstr(eff_target, "w64-mingw32") != NULL ||
+           strstr(eff_target, "windows-gnu") != NULL)
+        : ends_with(zig_target, "-windows-gnu");
+    dynbase_drop = starts_with(eff_target, "aarch64") || starts_with(eff_target, "arm64");
+    if (eff_win_gnu)
+        fi = windows_gnu_fixups(filtered, fi);
 
     /* ---- STEP 8 (_zig-cc-common.sh:163-171): final mode + macOS
      * deployment-target rewrite of the target triple. ---- */
     const char *mode = mode_is_cxx ? "c++" : "cc"; /* :163 */
 
     const char *macos_dep = getenv("MACOSX_DEPLOYMENT_TARGET");
-    const char *zig_target_final = ZIG_TARGET;
+    const char *zig_target_final = zig_target;
     char rewritten_target[512];
     if (macos_dep && *macos_dep && strstr(ZIG_TARGET, "-macos") != NULL) {
         /* bash :170 -- ${_zig_target%%-macos*} removes the LONGEST
@@ -713,11 +1319,24 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     int inject_mabi = inject_target && !has_mabi &&
                       str_eq(ZIG_TARGET_ARCH, "powerpc64le");
 
+    /* windows-gnu: objects are linked by real mingw gcc, which has no UBSan
+     * runtime; zig cc without -O enables UBSan, gcc never does. */
+    int has_san = 0;
+    for (i = 0; i < fi; i++) {
+        const char *f = filtered[i];
+        if (starts_with(f, "-fsanitize=") || starts_with(f, "-fno-sanitize=") ||
+            starts_with(f, "-fsanitize-") || starts_with(f, "-fno-sanitize-")) {
+            has_san = 1;
+            break;
+        }
+    }
+    int inject_nosan = !has_san && eff_win_gnu;
+
     int n_msvc = 0;
     const char **msvc_args = msvc_libc_args((const char *const *)filtered, fi,
                                             zig_target_final, &n_msvc);
     int max_args = fi + n_sysroot_flags + n_force_load_extra + n_cxx_pre + n_cxx_post +
-                   n_msvc + 7;
+                   n_msvc + 10;
     const char **new_argv = (const char **)malloc(sizeof(char *) * (size_t)max_args);
     if (!new_argv || !msvc_args) {
         fprintf(stderr, "ERROR: %s: malloc failed\n", prog);
@@ -741,6 +1360,8 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
     }
     if (inject_mabi)
         new_argv[ni++] = "-mabi=ibmlongdouble";
+    if (inject_nosan)
+        new_argv[ni++] = "-fno-sanitize=undefined";
     for (i = 0; i < n_sysroot_flags; i++)
         new_argv[ni++] = sysroot_flags[i];
     for (i = 0; i < n_msvc; i++)
@@ -960,9 +1581,10 @@ static int run_windres(const char *zig_bin, const char *prog, int argc, char *ar
  * unlike run_cc it injects -isysroot ONLY (no -L group).  Preserved as-is --
  * unifying it is a behavior change and belongs in its own commit. */
 static int run_asm(const char *zig_bin, const char *prog, int argc, char *argv[]) {
-    int target_is_native = str_eq(ZIG_TARGET, "native");
-    const char *sysroot = zig_resolve_sysroot(getenv("CONDA_PREFIX"),
-                                              ZIG_TARGET_ARCH, target_is_native);
+    int target_is_native = str_eq(zig_target, "native");
+    const char *sysroot = drop_sysroot_for_windows(argc, argv)
+        ? ""
+        : zig_resolve_sysroot(getenv("CONDA_PREFIX"), ZIG_TARGET_ARCH, target_is_native);
     int have_sysroot = zig_sysroot_is_dir(sysroot);
 
     /* zig_bin, "cc", "-target", <t>, "-mcpu=baseline", [-isysroot, <sr>],
@@ -995,8 +1617,11 @@ typedef enum {
     MODE_UNKNOWN = 0,
     MODE_CC, MODE_CXX, MODE_AR, MODE_RANLIB,
     MODE_ASM, MODE_RC, MODE_LLD, MODE_WINDRES,
-    MODE_FORCE_LOAD_CC, MODE_FORCE_LOAD_CXX
+    MODE_FORCE_LOAD_CC, MODE_FORCE_LOAD_CXX,
+    MODE_CPP                /* mingw alias name only */
 } zig_mode;
+
+#define MINGW_PREFIX ZIG_TARGET_ARCH "-w64-mingw32-"
 
 /* Hand-rolled rather than <libgen.h> basename(): the POSIX version may modify
  * its argument and the GNU version has different semantics for trailing
@@ -1005,6 +1630,14 @@ typedef enum {
 static const char *base_name(const char *path) {
     const char *slash = strrchr(path, '/');
     return slash ? slash + 1 : path;
+}
+
+/* <arch>-w64-mingw32-<tool> aliases: forces <arch>-windows-gnu, no env needed. */
+static zig_mode mingw_mode(const char *tool) {
+    if (str_eq(tool, "gcc") || str_eq(tool, "cc"))  return MODE_CC;
+    if (str_eq(tool, "g++") || str_eq(tool, "c++")) return MODE_CXX;
+    if (str_eq(tool, "cpp"))     return MODE_CPP;
+    return MODE_UNKNOWN;
 }
 
 static zig_mode mode_from_argv0(const char *argv0, const char **out_prog) {
@@ -1016,6 +1649,10 @@ static zig_mode mode_from_argv0(const char *argv0, const char **out_prog) {
     size_t plen = strlen(WRAPPER_PREFIX);
     if (plen && strncmp(base, WRAPPER_PREFIX, plen) == 0)
         base += plen;
+    else if (starts_with(base, MINGW_PREFIX)) {
+        select_gnu_target(1);
+        return mingw_mode(base + strlen(MINGW_PREFIX));
+    }
 
     if (str_eq(base, "zig-cc"))      return MODE_CC;
     if (str_eq(base, "zig-cxx"))     return MODE_CXX;
@@ -1039,6 +1676,7 @@ int main(int argc, char *argv[]) {
      * _zig-cache-common.sh. */
     init_zig_global_cache_dir();
 
+    select_gnu_target(0);
     const char *prog = NULL;
     zig_mode mode = mode_from_argv0(argv[0] ? argv[0] : "zig-cc", &prog);
     if (mode == MODE_UNKNOWN) {
@@ -1063,6 +1701,15 @@ int main(int argc, char *argv[]) {
     case MODE_ASM:     return run_asm(zig_bin, prog, argc, argv);
     case MODE_FORCE_LOAD_CC:  return run_cc(zig_bin, prog, 0, argc, argv);
     case MODE_FORCE_LOAD_CXX: return run_cc(zig_bin, prog, 1, argc, argv);
-    default:           return 127;   /* unreachable; silences -Wswitch */
+    case MODE_CPP: {
+        char **cpp_argv = (char **)malloc(sizeof(char *) * (size_t)(argc + 2));
+        int k;
+        if (!cpp_argv) return 1;
+        cpp_argv[0] = argv[0];
+        cpp_argv[1] = (char *)"-E";
+        for (k = 1; k <= argc; k++) cpp_argv[k + 1] = argv[k];
+        return run_cc(zig_bin, prog, 0, argc + 1, cpp_argv);
+    }
+    default:          return 127;   /* unreachable; silences -Wswitch */
     }
 }

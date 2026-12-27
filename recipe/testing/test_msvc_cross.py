@@ -96,9 +96,55 @@ def _check_sysroot_leak(driver, td):
             print("\n".join((proc.stderr or "").splitlines()[:STDERR_LINES]))
             return False
         print("MSVC-CROSS sysroot leak: PASS")
-        return True
+        return _check_sysroot_argv(driver, td, sr)
     finally:
         shutil.rmtree(sr, ignore_errors=True)
+
+
+def _dry_run(cmd, td, env):
+    try:
+        proc = subprocess.run(cmd, cwd=td, env=env, capture_output=True, text=True, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return None
+    return (proc.stdout or "") + (proc.stderr or "")
+
+
+def _probe_bare_zig(driver, td, sr):
+    """Diagnostic only: does bare zig leak the sysroot too?"""
+    zig = os.environ.get("ZIG") or shutil.which("zig")
+    if not zig:
+        cand = Path(driver).parent / "zig"
+        zig = str(cand) if cand.exists() else None
+    pre = "MSVC-CROSS sysroot leak argv: "
+    if not zig:
+        print(pre + "bare zig not found")
+        return
+    cmd = [zig, "cc", "-target", "x86_64-windows-msvc", "-###", "-c", "-o", "leak.obj", "hello.c"]
+    out = _dry_run(cmd, td, dict(os.environ, CONDA_BUILD_SYSROOT=str(sr)))
+    if out is None:
+        print(pre + "bare zig probe timed out")
+    elif str(sr) in out:
+        print(pre + "bare zig also leaks")
+    else:
+        print(pre + "bare zig clean (wrapper leak)")
+
+
+def _check_sysroot_argv(driver, td, sr):
+    """-### output must not name the sysroot; the -isysroot control must."""
+    base = [driver, "-###", "-c", "-o", "leak.obj", "hello.c"]
+    ctl = _dry_run([driver, "-###", "-isysroot", str(sr), "-c", "-o", "leak.obj", "hello.c"], td, os.environ)
+    if ctl is None or str(sr) not in ctl:
+        print("MSVC-CROSS sysroot leak argv: FAIL control -isysroot not visible in -### output")
+        print("\n".join((ctl or "").splitlines()[:STDERR_LINES]))
+        return False
+    out = _dry_run(base, td, dict(os.environ, CONDA_BUILD_SYSROOT=str(sr)))
+    if out is None or str(sr) in out:
+        print("MSVC-CROSS sysroot leak argv: FAIL sysroot present in emitted argv")
+        print("\n".join((out or "").splitlines()[:STDERR_LINES]))
+        _probe_bare_zig(driver, td, sr)
+        return False
+    print("MSVC-CROSS sysroot leak argv: PASS")
+    return True
 
 
 def main():
