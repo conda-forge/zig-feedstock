@@ -904,7 +904,11 @@ outputs:
                   then:
                     - python testing/test_windres.py
                   else:
-                    - echo "SKIP windres wrapper test (not a Windows target)"
+                    - if: xc_unix_w64
+                      then:
+                        - echo "SKIP windres wrapper test (not shipped on unix-hosted win-64)"
+                      else:
+                        - echo "SKIP windres wrapper test (not a Windows target)"
             files:
               recipe:
                 - testing/test_windres.py
@@ -917,17 +921,34 @@ outputs:
               env:
                 CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 or xc_warm64 or xc_win32) and not xc_unix_w64
+                - if: xc_unix_w64
                   then:
-                    - python testing/test_wl_entry_translation.py
+                    - . "$PREFIX/etc/conda/activate.d/zig_activate.sh"
+                    - if: xc_gnu
+                      then:
+                        - export ZIG_CC="$PREFIX/bin/x86_64-w64-mingw32-cc"
+                        - export ZIG_MINGW_SYSROOT="$PREFIX/x86_64-w64-mingw32/sysroot"
+                        - python testing/test_wl_entry_translation.py
+                      else:
+                        - echo 'SKIP zig-cc entry point translation test (winsdk lacks winapifamily.h)'
                   else:
-                    - echo "SKIP zig-cc entry point translation test (non-Windows target)"
+                    - if: xc_w64 or xc_warm64 or xc_win32
+                      then:
+                        - python testing/test_wl_entry_translation.py
+                      else:
+                        - echo "SKIP zig-cc entry point translation test (non-Windows target)"
             files:
               recipe:
                 - testing/test_wl_entry_translation.py
             requirements:
               build:
                 - python >=3.10
+              run:
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - m2w64-sysroot_win-64
+                    - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
+                    - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
 
           # See recipe/NOTES.md 2.8.
           - script:
@@ -938,7 +959,11 @@ outputs:
                   then:
                     - python testing/test_foreign_import_lib.py
                   else:
-                    - echo "SKIP foreign import library link probe (non-native Windows target)"
+                    - if: xc_unix_w64
+                      then:
+                        - echo "SKIP foreign import library link probe (needs a win-64 zstd import lib; native lanes only)"
+                      else:
+                        - echo "SKIP foreign import library link probe (non-native Windows target)"
             files:
               recipe:
                 - testing/_test_utils.py
@@ -954,11 +979,23 @@ outputs:
               env:
                 CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
               content:
-                - if: (xc_w64 or xc_warm64 or xc_win32) and not xc_unix_w64
+                - if: xc_unix_w64
                   then:
+                    - . "$PREFIX/etc/conda/activate.d/zig_activate.sh"
+                    - if: xc_gnu
+                      then:
+                        - export ZIG_CC="$PREFIX/bin/x86_64-w64-mingw32-cc"
+                        - export ZIG_MINGW_SYSROOT="$PREFIX/x86_64-w64-mingw32/sysroot"
+                      else:
+                        - . "$PREFIX/etc/conda/activate.d/zig_msvc_libc.sh"
+                        - test -n "${ZIG_MSVC_LIBC_FILE:-}"
                     - python testing/test_l_colon_link.py
                   else:
-                    - 'echo "SKIP -l: exact-filename link probe (non-Windows target)"'
+                    - if: xc_w64 or xc_warm64 or xc_win32
+                      then:
+                        - python testing/test_l_colon_link.py
+                      else:
+                        - 'echo "SKIP -l: exact-filename link probe (non-Windows target)"'
             files:
               recipe:
                 - testing/_test_utils.py
@@ -966,6 +1003,12 @@ outputs:
             requirements:
               build:
                 - python >=3.10
+              run:
+                - if: xc_unix_w64 and xc_gnu
+                  then:
+                    - m2w64-sysroot_win-64
+                    - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
+                    - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
 
           # Verify the aarch64-windows-msvc custom-entry link still appends ucrt.lib.
           - script:
