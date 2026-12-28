@@ -179,9 +179,12 @@ void OtherEntry(void) { ExitProcess(1); }
 
     # STRICT variants that must link (concat and comma) per wrapper arch, as
     # measured by CI on c6306adf. Others are expected to fail.
+    # Sysroot mode (unix host only, gnu): -nostartfiles drops atexit, so with_main fails.
+    _x86_64_strict = {"nostartfiles", "nodefaultlibs", "nostartfiles_force_u"}
+    if sys.platform == "win32" or not os.environ.get("ZIG_MINGW_SYSROOT"):
+        _x86_64_strict.add("nostartfiles_with_main")
     expected_by_arch = {
-        "x86_64": {"nostartfiles", "nodefaultlibs", "nostartfiles_force_u",
-                   "nostartfiles_with_main"},
+        "x86_64": _x86_64_strict,
         "i686": {"nostartfiles", "nodefaultlibs", "nostartfiles_with_main"},
         "aarch64": {"nostartfiles_with_main"},
     }

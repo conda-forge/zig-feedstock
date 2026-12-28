@@ -55,6 +55,19 @@ def _find_tool(triplet: str, wrapper_dir: Path, name: str, env_var: str) -> str 
     return str(candidate) if candidate.is_file() else None
 
 
+def _diag_missing(stderr: str, *win_needles: str, zig_needs: tuple[str, ...] = ()) -> bool:
+    # Unix: per-line lld (gnu) or zig (msvc) diagnostic; zig_needs only apply to the zig form.
+    if not _build_is_win:
+        lines = stderr.splitlines()
+        if any("unable to find library -l:libmissing.a" in ln for ln in lines):
+            return False
+        zig_form = any(
+            "unable to find" in ln and "library" in ln and '"libmissing.a"' in ln for ln in lines
+        )
+        return not (zig_form and all(n in stderr for n in zig_needs))
+    return any(n not in stderr for n in win_needles)
+
+
 def main() -> None:
     failures: list[str] = []
 
@@ -134,7 +147,8 @@ def main() -> None:
         elif result.returncode == 0:
             print("FAIL: unresolvable -l:libmissing.a with a -L dir unexpectedly succeeded")
             failures.append("miss-with-Ldir succeeded")
-        elif "not found. Searched" not in result.stderr or _EMPTY_DIR_NAME not in result.stderr:
+        elif _diag_missing(result.stderr, "not found. Searched", _EMPTY_DIR_NAME,
+                           zig_needs=(_EMPTY_DIR_NAME,)):
             print("FAIL: unresolvable -l: with a -L dir did not emit the searched-dirs diagnostic")
             print(f"  STDERR: {result.stderr[:2000]}")
             failures.append("miss-with-Ldir diagnostic missing")
@@ -153,7 +167,7 @@ def main() -> None:
         elif result.returncode == 0:
             print("FAIL: unresolvable -l:libmissing.a with no -L dir unexpectedly succeeded")
             failures.append("miss-no-Ldir succeeded")
-        elif "-l:libmissing.a not found" not in result.stderr:
+        elif _diag_missing(result.stderr, "-l:libmissing.a not found"):
             print("FAIL: unresolvable -l: with no -L dir did not emit the wrapper diagnostic")
             print(f"  STDERR: {result.stderr[:2000]}")
             failures.append("miss-no-Ldir diagnostic missing")

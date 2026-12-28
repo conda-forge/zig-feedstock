@@ -54,6 +54,10 @@ static int zig_tr_wl_drop_gate(const char *arg) {
     if (zig_tr_streq(arg, "-Wl,--color-diagnostics")) return 1;
     if (zig_tr_starts_with(arg, "-Wl,-rpath-link")) return 1;
     if (zig_tr_streq(arg, "-Wl,--disable-new-dtags")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--enable-auto-import")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--disable-auto-import")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--no-high-entropy-va")) return 1;
+    if (zig_tr_streq(arg, "-Wl,--disable-high-entropy-va")) return 1;
     return 0;
 }
 
@@ -80,6 +84,7 @@ static int zig_tr_z_o_check(const char *arg) {
 static const char *zig_tr_translate_target(const char *val, const zig_translate_profile *profile) {
         if (zig_tr_starts_with(val, "x86_64-w64-mingw32")) return "x86_64-windows-gnu";
         if (zig_tr_starts_with(val, "aarch64-w64-mingw32")) return "aarch64-windows-gnu";
+        if (zig_tr_starts_with(val, "x86_64-pc-windows-msvc")) return "x86_64-windows-msvc";
         {
             const char *p = strstr(val, "-conda-linux-gnu");
             if (p) {

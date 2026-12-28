@@ -354,6 +354,11 @@ def install_activation_scripts(
     else:
         _install_template(scripts_dir / "activate.sh", activate_dir / "zig_activate.sh", replacements)
         _install_template(scripts_dir / "deactivate.sh", deactivate_dir / "zig_deactivate.sh", replacements)
+        # gnu variant has no winsdk/msvc-headers-libs: skip the msvc libc hook.
+        is_gnu_variant = os.environ.get("ZIG_FEEDSTOCK_WIN_ABI") == "gnu"
+        if zig_triplet.endswith("-windows-msvc") and not is_gnu_variant:
+            _install_template(scripts_dir / "zig_msvc_libc.sh", activate_dir / "zig_msvc_libc.sh", replacements)
+            _install_template(scripts_dir / "zig_msvc_libc_deactivate.sh", deactivate_dir / "zig_msvc_libc.sh", replacements)
 
 
 def install_zig_cc_wrappers(
@@ -375,6 +380,9 @@ def install_zig_cc_wrappers(
     # Scoped to aarch64 only: win-32 deliberately stays msvc after a measured
     # lld-link regression (undefined WinMain) from rewriting it to gnu.
     if cc_target.startswith("aarch64-"):
+        cc_target = cc_target.replace("-windows-msvc", "-windows-gnu")
+    # gnu variant ships no msvc libs: bake gnu into the <triplet>-zig-* wrappers too.
+    if os.environ.get("ZIG_FEEDSTOCK_WIN_ABI") == "gnu":
         cc_target = cc_target.replace("-windows-msvc", "-windows-gnu")
     zig_bin = _find_zig_bin(conda_triplet, is_nonunix=is_nonunix)
 
@@ -474,6 +482,16 @@ def install_zig_cc_wrappers(
             shutil.copyfile(first, dst)
             shutil.copymode(first, dst)
         print(f"Installed {len(mux_names)} multiplexer wrappers (1 compiled, {len(mux_names) - 1} copied)")
+
+        # Opt-in mingw names (unix-hosted win-64, x86_64 only); ar/ranlib/windres/ld
+        # are not aliased (binutils_impl_win-64 owns those names on win-64).
+        if conda_triplet == "x86_64-pc-windows-msvc":
+            mingw_prefix = f"{target_arch}-w64-mingw32"
+            for tool in ("gcc", "g++", "cc", "c++", "cpp"):
+                dst = wrapper_dir / f"{mingw_prefix}-{tool}"
+                shutil.copyfile(first, dst)
+                shutil.copymode(first, dst)
+            print(f"Installed 5 {mingw_prefix}-* mingw aliases")
 
         if "-linux-gnu" in conda_triplet:
             install_cxx_overlay(prefix, conda_triplet)

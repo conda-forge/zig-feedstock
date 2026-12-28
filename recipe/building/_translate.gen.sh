@@ -164,7 +164,7 @@ _zig_translate_flags() {
 
         # R7: hybrid-gated -Wl,* drop -- gate=always members first.
         case "$_a" in
-            -Wl,--color-diagnostics | -Wl,-rpath-link* | -Wl,--disable-new-dtags)
+            -Wl,--color-diagnostics | -Wl,-rpath-link* | -Wl,--disable-new-dtags | -Wl,--enable-auto-import | -Wl,--disable-auto-import | -Wl,--no-high-entropy-va | -Wl,--disable-high-entropy-va)
                 _i=$((_i + 1))
                 continue
                 ;;
@@ -206,6 +206,7 @@ _zig_tr_translate_target() {
     case "$1" in
         x86_64-w64-mingw32*)   echo "x86_64-windows-gnu" ;;
         aarch64-w64-mingw32*)   echo "aarch64-windows-gnu" ;;
+        x86_64-pc-windows-msvc*)   echo "x86_64-windows-msvc" ;;
         *-conda-linux-gnu*)    echo "${1%%-conda-linux-gnu*}-linux-gnu" ;;
         x86_64-apple-darwin*)   echo "x86_64-macos-none" ;;
         arm64-apple-darwin*)   echo "aarch64-macos-none" ;;

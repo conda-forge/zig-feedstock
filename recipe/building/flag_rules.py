@@ -296,6 +296,7 @@ R5_TRIPLET_TRANSLATE = dict(
         families=[
             dict(prefix="x86_64-w64-mingw32", replace="x86_64-windows-gnu", profiles=PROFILES),
             dict(prefix="aarch64-w64-mingw32", replace="aarch64-windows-gnu", profiles=PROFILES),
+            dict(prefix="x86_64-pc-windows-msvc", replace="x86_64-windows-msvc", profiles=PROFILES),
             dict(infix="-conda-linux-gnu", replace_suffix="-linux-gnu", profiles=PROFILES),
             # unix-profile-only: the Windows shim never targets darwin.
             dict(prefix="x86_64-apple-darwin", replace="x86_64-macos-none", profiles=("unix",)),
@@ -350,6 +351,12 @@ R7_WL_DROP_HYBRID = dict(
         dict(form="exact", value="-Wl,--color-diagnostics", gate="always"),
         dict(form="prefix", value="-Wl,-rpath-link", gate="always"),
         dict(form="exact", value="-Wl,--disable-new-dtags", gate="always"),
+        # GNU-ld PE flags from mingw consumers; no target gate exists, so
+        # "always" is the closest gate (no-ops on non-PE targets anyway).
+        dict(form="exact", value="-Wl,--enable-auto-import", gate="always"),
+        dict(form="exact", value="-Wl,--disable-auto-import", gate="always"),
+        dict(form="exact", value="-Wl,--no-high-entropy-va", gate="always"),
+        dict(form="exact", value="-Wl,--disable-high-entropy-va", gate="always"),
     ],
 )
 
