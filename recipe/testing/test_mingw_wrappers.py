@@ -219,6 +219,10 @@ def _check_sysroot(cc, td):
     out = p.stdout + p.stderr
     ok = p.returncode == 0 and "ld.lld" in out and "--hash-size" not in out
     results.append(_sysroot_case("hash-size-split", ok and "31" not in re.findall(r'"([^"]*)"', out), out[:500]))
+    p = _run_sysroot(cc, td, base + ["-Wl,--hash-size", "-Wl,31", "-lucrt"], fake)
+    out = p.stdout + p.stderr
+    ok = p.returncode == 0 and "ld.lld" in out and "--hash-size" not in out
+    results.append(_sysroot_case("hash-size-split-wl", ok and "31" not in re.findall(r'"([^"]*)"', out), out[:500]))
     p = _run_sysroot(cc, td, base + ["-Xlinker", "--hash-size", "-Xlinker", "31", "-lucrt"], fake)
     out = p.stdout + p.stderr
     ok = p.returncode == 0 and "ld.lld" in out and "--hash-size" not in out

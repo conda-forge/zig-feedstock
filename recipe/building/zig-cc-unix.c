@@ -494,11 +494,12 @@ static int is_hash_or_rmo(const char *s, int *tv) {
 
 /* -Wl,a,b list minus the elements above and empty ones: malloc'd rebuilt arg,
  * or NULL with *drop = 1 when nothing is left (or NULL, *drop = 0: not -Wl,). */
-static char *wl_strip_hash(const char *arg, int *drop) {
+static char *wl_strip_hash(const char *arg, int *drop, int *pend) {
     const char *p;
     char *out, *w;
-    int kept = 0, skip_val = 0;
+    int kept = 0, skip_val = *pend;
     *drop = 0;
+    *pend = 0;
     if (!starts_with(arg, "-Wl,"))
         return NULL;
     out = (char *)malloc(strlen(arg) + 1);
@@ -528,6 +529,7 @@ static char *wl_strip_hash(const char *arg, int *drop) {
         p = e + 1;
     }
     *w = '\0';
+    *pend = skip_val; /* trailing bare --hash-size: value is the next -Wl, arg's first element */
     if (!kept) {
         free(out);
         *drop = 1;
@@ -672,7 +674,7 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     char **out, *sr, *ldarg = NULL, *gdir, *gl = NULL;
     char *cxx1 = NULL, *cxx2 = NULL;
     size_t srlen;
-    int i, n = 0, links, is_static, no_default_libs = 0;
+    int i, n = 0, links, is_static, no_default_libs = 0, pend = 0;
 
     if (!root || !*root || !raw_eff_win_gnu(argv + 1, argc - 1))
         return -1;
@@ -772,7 +774,7 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
             i++;
             continue;
         }
-        if ((r = wl_strip_hash(s, &drop)) != NULL)
+        if ((r = wl_strip_hash(s, &drop, &pend)) != NULL)
             s = r;
         else if (drop)
             continue;
