@@ -1,0 +1,99 @@
+diff -ruN -x build_artifacts -x output -x .pixi -x .git -x '*.orig' -x '*.rej' a/src/Compilation.zig b/src/Compilation.zig
+--- a/src/Compilation.zig	2026-12-30 13:55:45.882704327 -0600
++++ b/src/Compilation.zig	2026-12-30 13:56:12.482735591 -0600
+@@ -1547,6 +1547,7 @@
+     linker_tsaware: bool = false,
+     linker_nxcompat: bool = false,
+     linker_dynamicbase: bool = true,
++    linker_export_all_symbols: bool = false,
+     linker_compress_debug_sections: ?std.zig.CompressDebugSections = null,
+     linker_module_definition_file: ?[]const u8 = null,
+     linker_sort_section: ?link.File.Lld.Elf.SortSection = null,
+@@ -2236,6 +2237,7 @@
+             .tsaware = options.linker_tsaware,
+             .nxcompat = options.linker_nxcompat,
+             .dynamicbase = options.linker_dynamicbase,
++            .export_all_symbols = options.linker_export_all_symbols,
+             .major_subsystem_version = options.major_subsystem_version,
+             .minor_subsystem_version = options.minor_subsystem_version,
+             .entry = options.entry,
+@@ -3502,6 +3504,7 @@
+     man.hash.add(opts.tsaware);
+     man.hash.add(opts.nxcompat);
+     man.hash.add(opts.dynamicbase);
++    man.hash.add(opts.export_all_symbols);
+     man.hash.addOptional(opts.major_subsystem_version);
+     man.hash.addOptional(opts.minor_subsystem_version);
+     man.hash.addOptionalBytes(opts.pdb_source_path);
+diff -ruN -x build_artifacts -x output -x .pixi -x .git -x '*.orig' -x '*.rej' a/src/link/Lld.zig b/src/link/Lld.zig
+--- a/src/link/Lld.zig	2026-12-30 13:55:45.882704327 -0600
++++ b/src/link/Lld.zig	2026-12-30 13:56:15.646739310 -0600
+@@ -14,6 +14,7 @@
+     tsaware: bool,
+     nxcompat: bool,
+     dynamicbase: bool,
++    export_all_symbols: bool,
+     /// TODO this and minor_subsystem_version should be combined into one property and left as
+     /// default or populated together. They should not be separate fields.
+     major_subsystem_version: u16,
+@@ -53,6 +54,7 @@
+             .tsaware = options.tsaware,
+             .nxcompat = options.nxcompat,
+             .dynamicbase = options.dynamicbase,
++            .export_all_symbols = options.export_all_symbols,
+             .major_subsystem_version = options.major_subsystem_version orelse 6,
+             .minor_subsystem_version = options.minor_subsystem_version orelse 0,
+             .lib_directories = options.lib_directories,
+@@ -471,6 +473,9 @@
+ 
+         if (target.isMinGW()) {
+             try argv.append("-lldmingw");
++            if (coff.export_all_symbols and (comp.config.output_mode == .Exe or is_dyn_lib)) {
++                try argv.append("-export-all-symbols");
++            }
+         }
+ 
+         try argv.append("-ERRORLIMIT:0");
+diff -ruN -x build_artifacts -x output -x .pixi -x .git -x '*.orig' -x '*.rej' a/src/link.zig b/src/link.zig
+--- a/src/link.zig	2026-12-30 13:55:45.874704318 -0600
++++ b/src/link.zig	2026-12-30 13:56:13.190736423 -0600
+@@ -438,6 +438,7 @@
+         tsaware: bool,
+         nxcompat: bool,
+         dynamicbase: bool,
++        export_all_symbols: bool,
+         compress_debug_sections: std.zig.CompressDebugSections,
+         bind_global_refs_locally: bool,
+         import_symbols: bool,
+diff -ruN -x build_artifacts -x output -x .pixi -x .git -x '*.orig' -x '*.rej' a/src/main.zig b/src/main.zig
+--- a/src/main.zig	2026-12-30 13:55:45.878704323 -0600
++++ b/src/main.zig	2026-12-30 13:56:10.138732836 -0600
+@@ -1000,6 +1000,7 @@
+     var linker_tsaware = false;
+     var linker_nxcompat = false;
+     var linker_dynamicbase = true;
++    var linker_export_all_symbols = false;
+     var linker_optimization: ?[]const u8 = null;
+     var linker_module_definition_file: ?[]const u8 = null;
+     var test_no_exec = false;
+@@ -2889,8 +2890,11 @@
+                     linker_dynamicbase = false;
+                 } else if (mem.eql(u8, arg, "--high-entropy-va")) {
+                     // This option does not do anything.
+-                } else if (mem.eql(u8, arg, "--export-all-symbols")) {
++                } else if (mem.eql(u8, arg, "--export-all-symbols") or
++                    mem.eql(u8, arg, "-export-all-symbols"))
++                {
+                     create_module.opts.rdynamic = true;
++                    linker_export_all_symbols = true;
+                 } else if (mem.eql(u8, arg, "--color-diagnostics") or
+                     mem.eql(u8, arg, "--color-diagnostics=always"))
+                 {
+@@ -3712,6 +3716,7 @@
+         .linker_tsaware = linker_tsaware,
+         .linker_nxcompat = linker_nxcompat,
+         .linker_dynamicbase = linker_dynamicbase,
++        .linker_export_all_symbols = linker_export_all_symbols,
+         .linker_compress_debug_sections = linker_compress_debug_sections,
+         .linker_module_definition_file = linker_module_definition_file,
+         .major_subsystem_version = major_subsystem_version,

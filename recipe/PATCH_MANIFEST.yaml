@@ -9,7 +9,7 @@
 # (Convention shared with the 0.16 track's own PATCH_MANIFEST.yaml.)
 
 # PATCH_MANIFEST.yaml -- tracked under recipe/, ships with the feedstock.
-# 35 rows total: 34 patch rows, each a patch in recipe/recipe.yaml's
+# 36 rows total: 35 patch rows, each a patch in recipe/recipe.yaml's
 # source.patches list (counted from this file: 12 unconditional, 7 if:linux
 # common, 2 if:linux ppc64le-group, 13 if:not unix), plus 1 non-patch row
 # (its `file:` value ends "(NOT A PATCH)") covering a build.sh lever that
@@ -266,6 +266,18 @@
   depends_on: ""
   cost: ""
   ref: "recipe/NOTES.md 1.7"
+  status: DEFENSIBLE
+
+- file: Lld.zig-mingw-export-all-symbols.patch
+  selector: unconditional
+  purpose: "Forward -export-all-symbols to lld-link for MinGW EXE and DLL outputs when the caller passes --export-all-symbols (new linker_export_all_symbols flag; -rdynamic does not set it)"
+  symptom: "-Wl,--export-all-symbols is a no-op on windows-gnu: only .def names are exported (sbcl-feedstock native win-arm64)"
+  tested_by: "recipe/testing/test_export_all_symbols.py (recipe.yaml:972)"
+  justification: EXTERNAL-CONDITION
+  verify: "native win test: GetProcAddress finds a non-.def global only with --export-all-symbols"
+  depends_on: ""
+  cost: ""
+  ref: ""
   status: DEFENSIBLE
 
 - file: linux/build.zig-01-maxrss-raise.patch
