@@ -211,8 +211,10 @@ source:
       - patches/MachO.zig-dylib-dependents-no-desync.patch
       # See recipe/NOTES.md 1.2.
       - patches/main.zig-fuse-ld-lld-cc-path.patch
+      # See recipe/NOTES.md 1.18.
       - patches/build.zig-02-doctest-forward-target.patch
       # Darwin libc++ typeinfo comparison (-D_LIBCPP_TYPEINFO_COMPARISON_IMPLEMENTATION=2).
+      # See recipe/NOTES.md 1.19.
       - patches/libcxx.zig-darwin-typeinfo-comparison.patch
       # See recipe/NOTES.md 1.3.
       - patches/non_unix/mingw.zig-01-include-setjmp-s.patch
@@ -223,6 +225,7 @@ source:
       # See recipe/NOTES.md 1.15.
       - patches/c.zig-fcntl64-glibc-2.28-gate.patch
       # Pass -export-all-symbols to lld-link for MinGW EXEs and DLLs when --export-all-symbols is given.
+      # See recipe/NOTES.md 1.16.
       - patches/Lld.zig-mingw-export-all-symbols.patch
       - if: linux
         then:
@@ -254,6 +257,7 @@ source:
           - patches/non_unix/CMakeLists.txt-02-MD-libzigcpp.patch
           - patches/non_unix/floatop.zig-log2-vectors-approx.patch
           - patches/non_unix/mingw-crtexe-no-atexit.patch
+          # See recipe/NOTES.md 1.17.
           - patches/non_unix/DepTokenizer.zig-rhs-leading-backslash-prereq.patch
           # See recipe/NOTES.md 1.12.
           - patches/non_unix/ucrtbase-export-atexit-alias.patch

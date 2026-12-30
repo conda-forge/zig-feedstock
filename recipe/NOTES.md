@@ -7,8 +7,9 @@ their `<group>.<number>` label, not by line number.
 
 This file is tracked under `recipe/` and ships with the feedstock; it
 carries the settled, per-patch and per-structure rationale a maintainer
-needs to understand `recipe.yaml`. It is specific to the **0.17.0** track
-(branch `dev/v0.17.0`) -- do not assume parity with the 0.16 feedstock's
+needs to understand `recipe.yaml`. It is specific to the **dev** track
+(branch `conda-forge/dev`, building zig 0.18.0-dev snapshots on branches
+`snapshot/dev-<N>+<sha>`) -- do not assume parity with the 0.16 feedstock's
 own `NOTES.md`, even where a patch name matches.
 
 A pointer documents only the entry immediately following it, not every
@@ -70,7 +71,7 @@ does carry a `PT_PHDR` (all PIE/dynamic images, and everything LLD links),
 since the load bias there is already `0`. Unlike the 0.16 track, where the
 equivalent patch is gated to ppc64le only (the one lane there whose final
 link went through GNU ld/`ld.bfd`), this patch is **unconditional** on
-0.17: it is a general ELF-correctness fix, and gating it to one platform
+this track: it is a general ELF-correctness fix, and gating it to one platform
 would leave the same panic reachable on any other lane that ever links a
 static non-PIE binary through GNU ld. The wider scope costs nothing on
 lanes that never hit the code path and closes the defect class everywhere
@@ -179,18 +180,64 @@ and the riscv64 libc-linking test fails. The patch adds the file's existing
 `versionCheck(2.28)` on linux; hurd and android are unchanged. Candidate for
 upstream.
 
+### 1.16 Patch: Lld.zig-mingw-export-all-symbols (unconditional) <a id="patch-lld-mingw-export-all-symbols"></a>
+Adds an explicit `linker_export_all_symbols` flag, set only by
+`--export-all-symbols` / `-export-all-symbols` (also via `-Wl` or `-Xlinker`),
+threaded to the link `OpenOptions` and `Lld.Coff` `export_all_symbols`, and
+hashed next to `dynamicbase`. `coffLink` passes `-export-all-symbols` to
+`lld-link` when `isMinGW` and the output is an Exe or DLL. The `-rdynamic`
+mapping is unchanged, so plain `-rdynamic` does not export-all on COFF
+(dropping only `is_dyn_lib` was rejected: CMake `ENABLE_EXPORTS`).
+Consumer: sbcl win-arm64. Test: `testing/test_mingw_export_all_symbols.py`,
+native win only (unix-hosted win lanes run the published bootstrap
+`zig_impl`). Same shape as main 0.17.1 build 4. Candidate for upstream.
+
+### 1.17 Patch: non_unix/DepTokenizer.zig-rhs-leading-backslash-prereq (`if: not unix`) <a id="patch-deptokenizer-rhs-leading-backslash-prereq"></a>
+`DepTokenizer.zig` `.rhs` -> `.rhs_continuation` accepted only a newline
+after a backslash, so a depfile prerequisite that is a drive-less Windows
+root-relative path (`\bld\...`) failed with `continuation_eol` and the compile
+with `InvalidDepFile`. The patch makes a backslash followed by a non-newline
+char start a prerequisite. Upstream not filed. Drop when upstream accepts a
+leading backslash in a prerequisite. Guarded by
+`testing/test_zig_toolchain.py::test_driveless_abs_path`.
+
+### 1.18 Patch: build.zig-02-doctest-forward-target <a id="patch-build-zig-02-doctest-forward-target"></a>
+Adds a `-Ddoctest-target` build option, forwarded to `tools/doctest.zig` as
+`--default-target`, used for doctests with no `// target=` so cross langref
+builds compile (and skip execution when not natively runnable) for the
+requested target. Langref-only. Full langref (SKIP_LANGREF=0, recipe.yaml:362,
+recipe/build.sh:466-495) is the only path that passes `-Ddoctest-target`. The
+langref smoke subset (SKIP_LONG_TEST=0, recipe.yaml:40-41, :365) compiles doctest
+at recipe/building/_langref.sh:63 but passes `--default-target` directly, so it
+does not exercise this option. Both are off by default, so `-Ddoctest-target`
+at langref time is UNVERIFIED. Upstream doctest.zig forwards `target_str` on
+one further zig test path that this fallback does not cover. Regenerated on
+upstream churn; payload unchanged. Why cross langref needs it: UNRECORDED.
+
+### 1.19 Patch: libcxx.zig-darwin-typeinfo-comparison <a id="patch-libcxx-darwin-typeinfo-comparison"></a>
+In `src/libs/libcxx.zig` `addCxxArgs`, darwin targets get
+`-D_LIBCPP_TYPEINFO_COMPARISON_IMPLEMENTATION=2` (compare `type_info` by
+name). With the static libc++ path each image (dylib, exe) carries its own
+hidden-visibility libc++abi and thus its own `std::exception` typeinfo, so the
+default pointer comparison left an exception thrown in a dylib uncaught in
+the exe. `addCxxArgs` serves the bundled libc++/libc++abi builds and user C++
+compiles alike. The block sits before the linux `TIME_ZONE_DATABASE` block so
+`non_unix/Compilation.zig-msvc-no-libcxxabi.patch` applies at zero fuzz.
+Residual (INFERRED): `std::uncaught_exceptions()` / rethrow across images may
+still be unreliable.
+
 ## 2. Recipe structure
 
 Output layout, context-var semantics, and test-leg purposes.
 
 ### 2.1 Context: snapshot / build-number / zig_impl_pin machinery <a id="context-snapshot-build-number-zig-impl-pin"></a>
-`recipe.yaml` pins `version` to the constant `"0.17.0"` across every dev
+`recipe.yaml` pins `version` to the constant `"0.18.0"` across every dev
 snapshot, so `build_number` is the only monotonic ordering lever a solver
 has between two same-version dev packages. The build number is
 `<snapshot ordinal><rev>`: a new snapshot starts at `<ordinal>0` (e.g.
-snapshot 2320 -> build 23200); rebuilds of the SAME snapshot increment only
-the trailing rev digit (23201, 23202, ...), capped at 10 revs per
-snapshot. `snapshot` (e.g. `"2320+1e770dbef"`) is folded into the package
+snapshot 2038 -> build 20380); rebuilds of the SAME snapshot increment only
+the trailing rev digit (20381, 20382, ...), capped at 10 revs per
+snapshot. `snapshot` (e.g. `"2038+a539e62dd"`) is folded into the package
 build STRING (`${{ hash }}_${{ snapshot | replace("+","_") }}_${{ build_number }}`;
 `+` is illegal in a build string, sanitized to `_`) -- it is cosmetic
 identity, not a solver-ordering key. Bootstrapping self-hosts against a

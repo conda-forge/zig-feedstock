@@ -184,9 +184,9 @@ diagnostic. `DEBUG_ZIG_BUILD` defaults to `"0"` in this recipe
 (recipe.yaml:341 and :622, both `env.get("DEBUG_ZIG_BUILD", default="0")`),
 and CI does not override it -- so anything gated on it is unseen there.
 
-WARNING, 0.17-specific and do not "fix" it: never run errexit and xtrace
+WARNING, 0.17+-specific and do not "fix" it: never run errexit and xtrace
 together in this recipe's shell code (brush 0.4.0, upstream issue #1245,
-no released fix). Unlike the 0.16 track, `DEBUG_ZIG_BUILD` on 0.17 gates
+no released fix). Unlike the 0.16 track, `DEBUG_ZIG_BUILD` on 0.17+ gates
 diagnostic OUTPUT only, never xtrace. `build.sh` carries an unconditional
 `set +x` that exists specifically to keep this safe -- do not remove it,
 and do not collapse the build prologue into a single `set -euxo pipefail`.
@@ -235,3 +235,52 @@ the retirement, or it is invisible from the next session onward. And do
 not ablate an orphaned neighbour on top of an unvalidated base: wait until
 the retirement that created it has itself gone green in CI, or a red lane
 has two candidate causes.
+
+## 15. Release transition (0.18.0-dev snapshots -> 0.18.0 release)
+
+Evidence: the 0.17.0 transition on conda-forge/main, commits abdc2ec0
+(build 0), 2975c77a (upstream-binary bootstrap fix), e03ecc93 (build 1).
+Dev values are from recipe/recipe.yaml and recipe/variants.yaml now.
+
+1. Source (recipe.yaml:196). Dev: `ziglang.org/builds/zig-${{ version }}-dev.${{ snapshot }}.tar.xz`.
+   0.17.0: `ziglang.org/download/${{ version }}/zig-${{ version }}.tar.xz`, new
+   sha256. Same swap for every `bootstrap_via_upstream` tarball (`zig-<arch>-<os>-${{ version }}.tar.xz`/`.zip`).
+2. Version (:7). Dev `"0.18.0"` already; 0.17.0 release kept the number.
+   Drop `snapshot`, which only serves the dev url and build string. It also
+   feeds `ZIG_SNAPSHOT` (recipe.yaml:355), which the build-number guard in
+   recipe/build.sh:36-53 uses to require build_number in `<ordinal>0..9`; remove or
+   adjust that guard at release, else it skips (no ordinal) or rejects the reset build number.
+3. build_number (:5). Dev `20510` (`<snapshot><rev>`). 0.17.0 reset to `0`,
+   then `1` (build 1 = first self-bootstrapped). main now holds `0.17.1` at 4.
+4. Build string (:321). Dev `${hash}_${snapshot|replace}_${build_number}`.
+   0.17.0: `${hash}_${build_number}`.
+5. Bootstrap pin (:12-15). Dev `snapshot_ref` "1851", `build_ref` "18510",
+   `zig_impl_pin` keyed on `build="*_<snapshot_ref>_*"`. Build 0 of 0.17.0
+   pinned the last zig_impl on zig_dev (`bootstrap_snapshot_ref` 2320,
+   `bootstrap_build_ref` 23202), then 2975c77a set `bootstrap_via_upstream: true`
+   because the dev compiler could not build the release std. Build 1
+   (e03ecc93): `bootstrap_build_ref` "0", `zig_impl_pin` =
+   `[version="==${{ version }}", build_number=">=0"]`, `bootstrap_via_upstream: false`.
+6. Cross-wrapper run pin (:15, :668). Dev uses `zig_impl_run_pin`
+   (`0.18.* *_1851_*`). 0.17.0 main: `zig_impl_${{ xc_build_platform }}[version="${{ abi_version }}.*"]`;
+   `zig_impl_run_pin` and `bootstrap_version` no longer exist there.
+7. abi_version (:8) and run_exports: unchanged. Both tracks use
+   `(version|split("."))[:2]` and `pin_subpackage("zig", upper_bound="x.x.x")`.
+8. Upload label (recipe/variants.yaml:1-4). Dev: `channel_sources` =
+   `conda-forge/label/zig_dev,conda-forge`, `channel_targets` = `conda-forge zig_dev`.
+   Release: main's rendered .ci_support has `channel_targets: conda-forge main`
+   and no zig_dev source. The source was removed at build 1 (e03ecc93), once
+   bootstrapping from main. Rerender after editing; conda-forge.yml is
+   identical on both branches (`branch_name: main`), no change needed there.
+9. Patch review. Run check_patch_relevancy.sh (section 8) on the release
+   tarball; drop absorbed patches (0.17.1 dropped the Sema shr_exact patch, 8cc75f42).
+   PATCH_MANIFEST.yaml has no field marking upstream candidates; use each
+   entry's `purpose`/`verify` text.
+
+Open decisions:
+- OPEN: ordering of dev builds (e.g. 20510 at 0.18.0) vs release build 0/1 at
+  0.18.0 across labels. Evidence only shows main's 0.17.x at 0..4 and the
+  zig_dev 0.17.0 builds coexisting; no recorded solver outcome.
+- OPEN: whether build 0 bootstraps from the last zig_dev snapshot or from
+  upstream release binaries; 0.17.0 tried the first, then needed the second.
+- OPEN: which dev patches are upstream candidates (manifest does not say).
