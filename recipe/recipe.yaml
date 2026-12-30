@@ -2,13 +2,13 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 20150
+  build_number: 20380
   name: zig
   version: "0.18.0"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
   # Impl series we bootstrap from; lags abi_version across a minor bump.
   bootstrap_version: "0.18"
-  snapshot: "2015+515fccac4"
+  snapshot: "2038+a539e62dd"
   snapshot_ref: "1851"
   build_ref: "18510"
   zig_impl_pin: '[version="${{ bootstrap_version }}.*", build="*_${{ snapshot_ref }}_*", build_number=">=${{ build_ref }}"]'
@@ -194,7 +194,7 @@ recipe:
 
 source:
   - url: https://ziglang.org/builds/zig-${{ version }}-dev.${{ snapshot }}.tar.xz
-    sha256: 3030d3cbc8fba28702e13094f99556fbb81774e1b267f017e882fa04be1a0608
+    sha256: d394d1e7d45121db05474035d399d68e5b6f84ab72c1f397099542b86ac4ed71
     patches:
       # See recipe/NOTES.md 1.1.
       - patches/Lld.zig-macho-lld-support.patch
@@ -283,32 +283,32 @@ source:
       - if: build_platform == "linux-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 2e4573a2c5f344f4c32a3ba61488dba126aaf6c2e1b178b9ed8e7b01370ba5ea
+            sha256: 9e2fa13d06ae1b3d8b96bbd35fdb56b9bcac554d3b0dfaa82c5305ede2e09e4e
             target_directory: zig-bootstrap
       - if: build_platform == "linux-aarch64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-linux-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 1b3cad9bb31eb8fbfb6a2f32c6b036903124853d6036d661ef45d6d5b070c27b
+            sha256: af11e504c8c70c8bf03b3da2c3a4719e0d410d6e2d22b1f9ee70a6984baedb9b
             target_directory: zig-bootstrap
       - if: build_platform == "osx-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: b855245a1020c8524d9d95eab4b8784e9f693f654ff0e6cec862ccfc23ee51f7
+            sha256: 9e6670a17c24c920979a026992050a7600a8b7beee3e998856cf7508b54089c8
             target_directory: zig-bootstrap
       - if: build_platform == "osx-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-macos-${{ version }}-dev.${{ snapshot }}.tar.xz
-            sha256: 390dea964ece1b34656a4aac4366b51410399d7be2520cf36c2b632fd95b54f2
+            sha256: 445815e7d7fa33717ddb04791beae12933d0858cab2791d745d092893c8f0e81
             target_directory: zig-bootstrap
       - if: build_platform == "win-64"
         then:
           - url: https://ziglang.org/builds/zig-x86_64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: 3e4e3362fdc3dd9d048424e8e11b8c67e16b28cc7c451b3b2aa25dfd7935d4b0
+            sha256: d21f32230b7c45851cea551061900820b9f5d9dff00dcd638b7e48883cf564dd
             target_directory: zig-bootstrap
       - if: build_platform == "win-arm64"
         then:
           - url: https://ziglang.org/builds/zig-aarch64-windows-${{ version }}-dev.${{ snapshot }}.zip
-            sha256: ca3a880ea0c3d10d13b12f1a767dec51f72fc43ca98999d1a848c1f1b59ba3e9
+            sha256: ed1772010eb61a46d09279e7dbe5793bbabcea9a2e68191536dc819e0cd47bb6
             target_directory: zig-bootstrap
 
 build:
@@ -1015,6 +1015,24 @@ outputs:
               build:
                 - python >=3.10
 
+          # Native windows-gnu linker-arg fixups (win_gnu_fixups.h)
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+              content:
+                - if: is_native and (xc_w64 or xc_warm64)
+                  then:
+                    - python testing/test_nonunix_gnu_linker_fixups.py
+                  else:
+                    - echo "SKIP nonunix gnu linker fixups (not a native Windows lane)"
+            files:
+              recipe:
+                - testing/_test_utils.py
+                - testing/test_nonunix_gnu_linker_fixups.py
+            requirements:
+              build:
+                - python >=3.10
+
           # See recipe/NOTES.md 2.9.
           - script:
               env:
@@ -1028,6 +1046,7 @@ outputs:
                 - scripts/activate.bat
                 - scripts/deactivate.bat
                 - building/zig-cc-nonunix.c
+                - building/win_gnu_fixups.h
                 - building/zig-tool-nonunix.c
                 - building/zig-windres-nonunix.c
                 - building/cross-zig-shim.c
@@ -1053,6 +1072,7 @@ outputs:
                 # See recipe/NOTES.md 2.10.
                 - building/zig-cc-unix.c
                 - building/unix_common.h
+                - building/win_gnu_fixups.h
             requirements:
               build:
                 - python >=3.10
