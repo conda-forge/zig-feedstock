@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   # See recipe/NOTES.md 2.1.
-  build_number: 2
+  build_number: 3
   name: zig
   version: "0.17.1"
   abi_version: ${{ (version | split("."))[:2] | join(".") }}
@@ -950,6 +950,24 @@ outputs:
                     - libgcc-devel_win-64 ${{ mingw_gcc_version }}.*
                     - libstdcxx-devel_win-64 ${{ mingw_gcc_version }}.*
 
+          # Native windows-gnu linker-arg fixups (win_gnu_fixups.h)
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+              content:
+                - if: is_native and (xc_w64 or xc_warm64)
+                  then:
+                    - python testing/test_nonunix_gnu_linker_fixups.py
+                  else:
+                    - echo "SKIP nonunix gnu linker fixups (not a native Windows lane)"
+            files:
+              recipe:
+                - testing/_test_utils.py
+                - testing/test_nonunix_gnu_linker_fixups.py
+            requirements:
+              build:
+                - python >=3.10
+
           # See recipe/NOTES.md 2.8.
           - script:
               env:
@@ -1042,6 +1060,7 @@ outputs:
                 - scripts/activate.bat
                 - scripts/deactivate.bat
                 - building/zig-cc-nonunix.c
+                - building/win_gnu_fixups.h
                 - building/zig-tool-nonunix.c
                 - building/zig-windres-nonunix.c
                 - building/cross-zig-shim.c
@@ -1067,6 +1086,7 @@ outputs:
                 # See recipe/NOTES.md 2.10.
                 - building/zig-cc-unix.c
                 - building/unix_common.h
+                - building/win_gnu_fixups.h
             requirements:
               build:
                 - python >=3.10
