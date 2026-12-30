@@ -7,8 +7,8 @@ their `<group>.<number>` label, not by line number.
 
 This file is tracked under `recipe/` and ships with the feedstock; it
 carries the settled, per-patch and per-structure rationale a maintainer
-needs to understand `recipe.yaml`. It is specific to the **0.17.0** track
-(zig 0.17.0 release) -- do not assume parity with the 0.16 feedstock's
+needs to understand `recipe.yaml`. It is specific to the **0.17.1** track
+(zig 0.17.1) -- do not assume parity with the 0.16 feedstock's
 own `NOTES.md`, even where a patch name matches.
 
 A pointer documents only the entry immediately following it, not every
@@ -27,10 +27,11 @@ All platforms: wires LLD MachO into the zig cc pipeline and allows
 `Lld.zig-prefer-shared-libcxx.patch` because the latter patches code inside
 the `machoLink` function the former adds.
 
-0.17.0 release: `prefer-shared-libcxx` no longer edits `MachO.zig`; a hook
+`prefer-shared-libcxx` edits `Lld.zig` and `MachO.zig` link args, and a hook
 in `src/libs/libcxx.zig` `buildLibCxx` does `.load_dso` of
-`findSharedLibCxxPath` on macho, and the zig-llvm/lib probe is gone.
-`macho-lld-support` was regenerated (hunk move only).
+`findSharedLibCxxPath` on macho. The probe searches the -L dirs
+(`Compilation.lib_directories`), then `zig-llvm/lib` and `lib` relative to
+zig_lib. `macho-lld-support` was regenerated (hunk move only).
 
 `prefer-shared-libcxx` is applied on osx only and shared libc++ is opt-in
 via `ZIG_LIBCXX=shared` (activation sets it under `CONDA_BUILD`); darwin
@@ -48,21 +49,19 @@ in the patch list for exactly this reason. NOTE: `main.zig-fuse-ld-lld-cc-path.p
 is a misnomer -- it contains no gcc/cc-path resolution logic, only the
 `ld64.lld` dispatch registration and linker-arg forwarding.
 
-### 1.3 Patch order: mingw setjmp-s before arm64-stubs <a id="patch-order-mingw-setjmp-s-before-arm64-stubs"></a>
+### 1.3 Patches: mingw setjmp-s and arm64-stubs <a id="patch-order-mingw-setjmp-s-before-arm64-stubs"></a>
 `mingw.zig-01-include-setjmp-s.patch` and `mingw.zig-02-arm64-stubs.patch`
 are unconditional (not gated to any one Windows target): `_mingw.sh` warms
 all three windows-gnu triples on every build regardless of the recipe's own
 target platform, so gating either patch to a single target left the
-freshly built zig blind to it on the other two. Both patches insert entries
-into the same `src/libs/mingw.zig` region, so the "-01 before -02"
-constraint is an apply-time hunk-offset dependency (dry-run-detectable),
-not a compile-time symbol edge -- neither patch references anything the
-other introduces. The `-01`/`-02` filename ids encode this order directly.
-`mingw-setjmp-no-crtimp.patch` (unconditional) sits between them in the
-patch list -- it strips `_CRTIMP` from the bootstrap header's
+freshly built zig blind to it on the other two. The setjmp-s and
+arm64-stubs patches edit different hunks of `src/libs/mingw.zig`, and
+neither references anything the other introduces. The `-01`/`-02` ids are
+labels; no ordering dependency is known.
+`mingw-setjmp-no-crtimp.patch` (unconditional) edits a separate header --
+it strips `_CRTIMP` from the shipped `setjmp.h`'s
 `_setjmp`/`_setjmp3` declarations so `generate_mingw_import_libs()` does not
-emit dllimport thunks for symbols `setjmp.S` already defines locally; its
-own position is not order-sensitive against either `-01` or `-02`.
+emit dllimport thunks for symbols `setjmp.S` already defines locally.
 
 ### 1.4 Patch: posix.zig-dl-iterate-phdr-no-pt-phdr (unconditional) <a id="patch-dl-iterate-phdr-no-pt-phdr"></a>
 `PT_PHDR` is absent from static, non-PIE ELF images produced by GNU ld
@@ -125,21 +124,30 @@ GCC/`ld.bfd` linker-redirect patch at all on this track: the former pair of
 such patches was removed from both `recipe.yaml` and disk once
 LLD-linking ppc64le directly was confirmed working.
 
+For the `R_PPC64_REL24` mitigation, `build.sh` uses `-fplt` as the only
+lever; `-mlongcall` and the `libzig-lld-bundle.so` split were both removed.
+On linux-ppc64le it also adds `-fno-partial-inlining -fno-ipa-cp-clone` to
+CFLAGS/CXXFLAGS and `-Wl,--stub-group-size=0` to LDFLAGS, and turns on
+verbose ninja and `--verbose-link` output.
+
 ### 1.12 Patch chain: mingw atexit removal / restoration / consumption <a id="patch-mingw-atexit-chain"></a>
-Three patches form a removal-then-restoration chain, not a simple
-apply-order pair. `mingw-crtexe-no-atexit.patch` removes the only
+Two patches form an inseparable removal-then-restoration pair, with a
+third that uses the result. `mingw-crtexe-no-atexit.patch` removes the only
 `atexit()` definition in `crtexe.c`. `ucrtbase-export-atexit-alias.patch`
 restores it as an `atexit == _crt_atexit` alias in
 `api-ms-win-crt-runtime-l1-1-0.def.in` (`ucrtbase.dll` only exports
-`_crt_atexit` under that name). `gccmain-do-global-ctors-guard.patch` is a
-silent third consumer -- its own file calls `atexit(__do_global_dtors)`
-without mentioning either of the other two patches. Dropping the
+`_crt_atexit` under that name). Dropping the
 restoration while keeping the removal breaks the windows-gnu link with an
 undefined `atexit`, and the error surfaces inside `gccmain.c`, two patches
-away from the actual cause -- never drop one of the three without the
-other two. `gccmain-do-global-ctors-guard.patch` itself bounds zig's mingw
-`__do_global_ctors` walk so a malformed, flexlink-merged `__CTOR_LIST__`
-(no `-1` head / no NULL terminator) cannot run off the end
+away from the actual cause -- never drop the removal or the alias without
+the other. Stock `gccmain.c` already calls `atexit`, so
+`gccmain-do-global-ctors-guard.patch` can be dropped or ablated on its own.
+It caps zig's mingw `__do_global_ctors` at 65536 entries, to contain a
+malformed, flexlink-merged `__CTOR_LIST__` (no `-1` head / no NULL
+terminator). A head count up to and including 65536 is accepted and a
+larger one is refused. For a `-1` head the scan is bounded at 65536, so a
+list that reaches 65536 entries is refused, terminated or not. A shorter
+list with no NULL terminator is still read past its end
 (`0xC00000FD STATUS_STACK_OVERFLOW` pre-main); zig ships no PE
 crtbegin/crtend bookends, so this can occur whenever a binary composing
 `__CTOR_LIST__` from multiple objects omits one of those markers.
@@ -184,9 +192,13 @@ Four-output split:
 Verifies the `-fuse-ld=lld` patch: zig cc must honour `-fuse-ld=lld` and
 pass unrecognized linker args to LLD instead of rejecting them (Linux/ELF +
 NonUnix/COFF; macOS/Mach-O is a separate branch of the same test block).
+The osx branch passes either way: if the driver ignores `-fuse-ld=lld`, the
+link goes through zig's self-hosted Mach-O linker, so green does not prove
+LLD coverage.
 
 ### 2.5 Tests: test_mingw_crt.py coverage split <a id="tests-mingw-crt-coverage-split"></a>
-`test_mingw_crt.py`'s deep content checks are win-64-only (`xc_w64`);
+`test_mingw_crt.py`'s deep content checks run on win-64 lanes and on native win-arm64 lanes
+(`xc_w64`, or `xc_warm64` and `is_native`);
 presence/size for all three mingw targets (x86_64/aarch64/x86-windows-gnu)
 is asserted inside `_mingw.sh` itself, at generation time, on every lane
 that runs it.
@@ -202,7 +214,9 @@ riscv64 2h49m -> 46m.
 ### 2.6 Requirements.run (zig_ output): pin_subpackage vs external zig_impl <a id="requirements-run-pin-subpackage-vs-external-zig-impl"></a>
 For native/cross-target: depends on `zig_impl` for the same `xtarget_`
 (`pin_subpackage` works, since it is the same recipe's output). For
-cross-compiler: depends on `zig_impl` for the BUILD platform instead -- an
+cross-compiler: depends on `zig_impl_<xc_build_platform>` instead: the
+build platform for hosted cross-compilers, and the target platform for
+unhosted ones, which run on the target. It is an
 external package, since `pin_subpackage` only reaches same-recipe outputs
 and the cross-compiler's own `zig_impl` is a different `xtarget_`'s build.
 The `zig_` cross package runs on `zig_impl_<xc_build_platform>[version="${{ abi_version }}.*"]`.
@@ -248,8 +262,9 @@ instead of 29.
 
 ### 2.11 Tests: osx-only libc++ and shim host-arch checks <a id="tests-osx-libcxx-shim-host-arch"></a>
 `test_libcxx_shared.py` runs on osx only (echo SKIP elsewhere), matching
-`Lld.zig-prefer-shared-libcxx.patch` and `ZIG_LIBCXX`, which are osx-only
-and inert elsewhere; its linux qemu/sysroot test requirements were dropped.
+`Lld.zig-prefer-shared-libcxx.patch`, which is applied on osx only. The
+activation script exports `ZIG_LIBCXX=shared` on every unix build under
+`CONDA_BUILD` (unless already set); it is inert off osx. Its linux qemu/sysroot test requirements were dropped.
 The linux libstdc++ contract is covered by `test_cxx_runtime.py`.
 
 `_test_utils.check_shim_host_arch_darwin` (called from

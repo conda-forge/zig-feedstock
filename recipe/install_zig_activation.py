@@ -39,9 +39,7 @@ def main():
     recipe_dir = Path(os.environ.get("RECIPE_DIR", Path(__file__).parent))
     zig_triplet = os.environ.get("ZIG_TRIPLET", "native")
     conda_triplet = os.environ.get("CONDA_TRIPLET", "")
-    # Both booleans are capitalization-normalized: rattler-build's jinja-boolean
-    # serialization is version-dependent and a mismatch fails silently. See
-    # ZIG_RECIPE_LLM_REFERENCE.md §3 "Activation env-var contract".
+    # Booleans are case-normalized: rattler-build's serialization varies by version.
     cross_compiler = os.environ.get("CROSS_COMPILER", "false").strip().lower()
     shim_on_target = os.environ.get("SHIM_RUNS_ON_TARGET", "false").strip().lower() == "true"
 

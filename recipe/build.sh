@@ -121,7 +121,7 @@ fi
 
 # --- ppc64le R_PPC64_REL24 mitigation ---
 # -fplt (above) is the only mechanism. -mlongcall and the libzig-lld-bundle.so
-# split were both removed; see ZIG_RECIPE_LLM_REFERENCE.md section 6.
+# split were both removed. See recipe/NOTES.md 1.11.
 if [[ "${target_platform}" == "linux-ppc64le" ]]; then
   export CFLAGS="${CFLAGS:-} -fno-partial-inlining -fno-ipa-cp-clone"
   export CXXFLAGS="${CXXFLAGS:-} -fno-partial-inlining -fno-ipa-cp-clone"
