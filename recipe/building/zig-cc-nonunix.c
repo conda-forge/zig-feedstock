@@ -30,6 +30,7 @@
 #include "nonunix_common.h"
 #include "nonunix_spawn.h"
 #include "_translate.inc"
+#include "win_gnu_fixups.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -593,6 +594,28 @@ int main(int argc, char *argv[]) {
     free(out_argv);
     free(l_dirs);
 
+    /* windows-gnu linker-arg fixups (win_gnu_fixups.h, shared with the unix shim) */
+    char target_buf[96];
+    const char *inj_target = injected_target(target_buf, sizeof target_buf);
+    {
+        const char *eff_target = inj_target;
+        int eff_from_caller = 0;
+        for (int i = 0; i < fi; i++) {
+            if (str_eq(filtered[i], "-target") && i + 1 < fi) {
+                eff_target = filtered[i + 1];
+                eff_from_caller = 1;
+            } else if (starts_with(filtered[i], "--target=")) {
+                eff_target = filtered[i] + 9;
+                eff_from_caller = 1;
+            }
+        }
+        int eff_win_gnu = eff_from_caller ? wgf_target_is_win_gnu(eff_target)
+                                          : target_abi_is_gnu(inj_target);
+        wgf_dynbase_drop = starts_with(eff_target, "aarch64") || starts_with(eff_target, "arm64");
+        if (eff_win_gnu)
+            fi = windows_gnu_fixups(filtered, fi);
+    }
+
     /* Determine final mode (R4 -nostdlib++ downgrade already applied
      * inside zig_translate_flags()) */
     const char *mode = mode_is_cxx ? "c++" : "cc";
@@ -602,8 +625,6 @@ int main(int argc, char *argv[]) {
     const char *cxx_pre[1];
     const char *cxx_post[7];
     int n_cxx_pre = 0, n_cxx_post = 0;
-    char target_buf[96];
-    const char *inj_target = injected_target(target_buf, sizeof target_buf);
     if (cxx_gcc_wanted && !has_target && target_abi_is_gnu(inj_target)) {
         int reset_x = 0;
         for (int i = 0; i < fi; i++)
