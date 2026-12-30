@@ -50,6 +50,7 @@
 
 #include "unix_common.h"
 #include "_translate.inc"
+#include "win_gnu_fixups.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,120 +223,6 @@ static int is_post_translate_drop(const char *arg) {
            starts_with(arg, "-stdlib=") ||                                        /* :148 */
            str_eq(arg, "-lgcc_eh") || str_eq(arg, "-lgcc_s") ||                   /* :152 */
            str_eq(arg, "-l:libpthread.a") || is_l_libpthread_so(arg);             /* :158 */
-}
-
-#define DYNBASE_OLD "--disable-dynamicbase"
-#define DYNBASE_NEW "--no-dynamicbase"
-
-/* 1 on aarch64 targets: ASLR is mandatory on Windows ARM64, so
- * --disable-dynamicbase is dropped instead of renamed. */
-static int dynbase_drop = 0;
-
-/* GNU-ld-only options zig's lld rejects: --hash-size[=N], --reduce-memory-overheads,
- * and the PE flags R7 drops standalone (mirrored for comma lists / -Xlinker).
- * Returns 1 if dropped; *takes_val = 1 for the bare "--hash-size" (value follows). */
-static int is_gnu_ld_only(const char *s, int *takes_val) {
-    *takes_val = str_eq(s, "--hash-size");
-    return *takes_val || starts_with(s, "--hash-size=") ||
-           str_eq(s, "--reduce-memory-overheads") ||
-           str_eq(s, "--enable-auto-import") || str_eq(s, "--disable-auto-import") ||
-           str_eq(s, "--no-high-entropy-va") || str_eq(s, "--disable-high-entropy-va");
-}
-
-/* -Wl,a,--disable-dynamicbase,b -> malloc'd copy with that element renamed and
- * GNU-ld-only elements removed; NULL when nothing to rewrite.  *drop = 1 when
- * the whole arg ends up empty. */
-static char *wl_rewrite(const char *arg, int *drop) {
-    size_t lo = strlen(DYNBASE_OLD), ln = strlen(DYNBASE_NEW);
-    const char *p;
-    char *out, *w;
-    int hit = 0, kept = 0, skip_val = 0;
-    *drop = 0;
-    if (!starts_with(arg, "-Wl,") || !(out = (char *)malloc(strlen(arg) + 1)))
-        return NULL;
-    p = arg + 4;
-    memcpy(out, arg, 4);
-    w = out + 4;
-    for (;;) {
-        const char *e = strchr(p, ',');
-        size_t n = e ? (size_t)(e - p) : strlen(p);
-        char elem[64];
-        int tv = 0, skip = skip_val;
-        skip_val = 0;
-        if (!skip && n < sizeof(elem)) {
-            memcpy(elem, p, n);
-            elem[n] = '\0';
-            if (is_gnu_ld_only(elem, &tv)) {
-                skip = 1;
-                skip_val = tv;
-            } else if (dynbase_drop && str_eq(elem, DYNBASE_OLD)) {
-                skip = 1;
-            }
-        }
-        if (skip) {
-            hit = 1;
-        } else {
-            if (kept++)
-                *w++ = ',';
-            if (n == lo && strncmp(p, DYNBASE_OLD, lo) == 0) {
-                memcpy(w, DYNBASE_NEW, ln);
-                w += ln;
-                hit = 1;
-            } else {
-                memcpy(w, p, n);
-                w += n;
-            }
-        }
-        if (!e)
-            break;
-        p = e + 1;
-    }
-    *w = '\0';
-    if (!hit || !kept) {
-        free(out);
-        *drop = hit && !kept;
-        return NULL;
-    }
-    return out;
-}
-
-/* windows-gnu only: zig rejects --disable-dynamicbase (use --no-dynamicbase),
- * -lucrt and -lchkstk_ms (compiler_rt provides ___chkstk_ms; UCRT is linked
- * via api-ms-win-crt-*), and GNU-ld-only --hash-size/--reduce-memory-overheads.
- * Rewrites/compacts in place; returns the new count. */
-static int windows_gnu_fixups(const char **a, int n) {
-    int i, wi = 0;
-    for (i = 0; i < n; i++) {
-        const char *s = a[i], *r;
-        int tv = 0, drop = 0;
-        if (str_eq(s, "-Xlinker") && i + 1 < n && is_gnu_ld_only(a[i + 1], &tv)) {
-            /* "-Xlinker --hash-size -Xlinker N" has a second pair */
-            if (tv && i + 3 < n && str_eq(a[i + 2], "-Xlinker"))
-                i += 2;
-            i++;
-            continue;
-        }
-        if (str_eq(s, "-lucrt") || str_eq(s, "-lchkstk_ms"))
-            continue;
-        if (str_eq(s, "-l") && i + 1 < n &&
-            (str_eq(a[i + 1], "ucrt") || str_eq(a[i + 1], "chkstk_ms"))) {
-            i++;
-            continue;
-        }
-        if (str_eq(s, DYNBASE_OLD) && wi > 0 && str_eq(a[wi - 1], "-Xlinker")) {
-            if (dynbase_drop) {
-                wi--;
-                continue;
-            }
-            s = DYNBASE_NEW;
-        }
-        else if ((r = wl_rewrite(s, &drop)) != NULL)
-            s = r;
-        else if (drop)
-            continue;
-        a[wi++] = s;
-    }
-    return wi;
 }
 
 /* Build a malloc'd "-L<sysroot><suffix>" flag. Exits the process on OOM
@@ -613,11 +500,12 @@ static int is_hash_or_rmo(const char *s, int *tv) {
 
 /* -Wl,a,b list minus the elements above and empty ones: malloc'd rebuilt arg,
  * or NULL with *drop = 1 when nothing is left (or NULL, *drop = 0: not -Wl,). */
-static char *wl_strip_hash(const char *arg, int *drop) {
+static char *wl_strip_hash(const char *arg, int *drop, int *pend) {
     const char *p;
     char *out, *w;
-    int kept = 0, skip_val = 0;
+    int kept = 0, skip_val = *pend;
     *drop = 0;
+    *pend = 0;
     if (!starts_with(arg, "-Wl,"))
         return NULL;
     out = (char *)malloc(strlen(arg) + 1);
@@ -647,6 +535,7 @@ static char *wl_strip_hash(const char *arg, int *drop) {
         p = e + 1;
     }
     *w = '\0';
+    *pend = skip_val; /* trailing bare --hash-size: value is the next -Wl, arg's first element */
     if (!kept) {
         free(out);
         *drop = 1;
@@ -790,7 +679,7 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
     char **out, *sr, *ldarg = NULL, *gdir, *gl = NULL;
     char *cxx1 = NULL, *cxx2 = NULL;
     size_t srlen;
-    int i, n = 0, links, is_static;
+    int i, n = 0, links, is_static, pend = 0;
 
     if (!root || !*root || !raw_eff_win_gnu(argv + 1, argc - 1))
         return -1;
@@ -888,7 +777,7 @@ static int run_mingw_sysroot(const char *zig_bin, int mode_is_cxx, int argc, cha
             i++;
             continue;
         }
-        if ((r = wl_strip_hash(s, &drop)) != NULL)
+        if ((r = wl_strip_hash(s, &drop, &pend)) != NULL)
             s = r;
         else if (drop)
             continue;
@@ -1127,11 +1016,9 @@ static int run_cc(const char *zig_bin, const char *prog, int mode_is_cxx,
             eff_from_caller = 1;
         }
     }
-    int eff_win_gnu = eff_from_caller
-        ? (ends_with(eff_target, "-windows-gnu") || strstr(eff_target, "w64-mingw32") != NULL ||
-           strstr(eff_target, "windows-gnu") != NULL)
-        : ends_with(zig_target, "-windows-gnu");
-    dynbase_drop = starts_with(eff_target, "aarch64") || starts_with(eff_target, "arm64");
+    int eff_win_gnu = eff_from_caller ? wgf_target_is_win_gnu(eff_target)
+                                      : ends_with(zig_target, "-windows-gnu");
+    wgf_dynbase_drop = starts_with(eff_target, "aarch64") || starts_with(eff_target, "arm64");
     if (eff_win_gnu)
         fi = windows_gnu_fixups(filtered, fi);
 
