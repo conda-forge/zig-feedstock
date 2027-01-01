@@ -1,6 +1,6 @@
 # ANCHOR -- what this manifest was scored against.
-# Last-verified: 2026-09-29
-# zig 0.17.0 | build 23201 | snapshot 2320+1e770dbef | llvm_version 22
+# Last-verified: 2026-12-31
+# zig 0.18.0-dev.2051+779ca78e4 | build 20510 | llvm_version 23 (23.1.3)
 #
 # Every row was scored against that recipe state. If recipe.yaml moves and this
 # anchor does not, the rows are stale and nothing else will say so. Bump the
@@ -9,16 +9,15 @@
 # (Convention shared with the 0.16 track's own PATCH_MANIFEST.yaml.)
 
 # PATCH_MANIFEST.yaml -- tracked under recipe/, ships with the feedstock.
-# 34 rows total: 33 patch rows, one per patch in recipe/recipe.yaml's
-# source.patches list (verified both directions against
-# ZIG_RECIPE_LLM_REFERENCE.md section 4: 10 unconditional, 9 if:linux
-# common, 2 if:linux ppc64le-group, 12 if:not unix), plus 1 non-patch row
+# 39 rows total: 38 patch rows, one per patch in recipe/recipe.yaml's
+# source.patches list (14 unconditional, 2 if:osx, 7 if:linux common,
+# 2 if:linux ppc64le-group, 13 if:not unix), plus 1 non-patch row
 # (its `file:` value ends "(NOT A PATCH)") covering a build.sh lever that
 # carries the same retire-or-keep question (convention shared with the
 # 0.16 track's own PATCH_MANIFEST.yaml).
 #
-# selector: one of unconditional | linux | linux-ppc64le | not-unix, matching
-#           which of the four `patches:` groups in recipe.yaml the row's file
+# selector: one of unconditional | osx | linux | linux-ppc64le | not-unix, matching
+#           which of the five `patches:` groups in recipe.yaml the row's file
 #           sits in. The linux-ppc64le group is itself gated `if: linux` (any
 #           linux variant, not `linux and ppc64le`) in recipe.yaml -- see
 #           recipe/NOTES.md 1.10 for why -- "linux-ppc64le" here names the
@@ -58,7 +57,7 @@
   selector: unconditional
   purpose: "exposes ZigLLDLinkMachO, adds machoLink(): wires LLD MachO into the zig cc pipeline"
   symptom: ""
-  tested_by: "recipe.yaml:548-576 -fuse-ld=lld test, osx branch (:557-561)"
+  tested_by: "recipe.yaml:571-594 -fuse-ld=lld test, osx branch (:580-585)"
   justification: UNRECORDED
   verify: "ablate whole macho/LLD group; run osx-64 + osx-arm64"
   depends_on: "APPLY-TIME: Lld.zig-prefer-shared-libcxx depends on THIS (its hunk lands inside machoLink, added here) -- NOTES.md 1.1. COMPILE-TIME: llvm.zig-lld-ofmt-macho and main.zig-fuse-ld-lld-cc-path need this patch's .macho ofmt tag / llvm.LinkMachO binding to COMPILE (they apply cleanly standalone -- dry-run cannot see this) -- NOTES.md 1.2."
@@ -67,10 +66,10 @@
   status: DEFENSIBLE
 
 - file: Lld.zig-prefer-shared-libcxx.patch
-  selector: unconditional
+  selector: osx
   purpose: "link shared libc++ when available instead of bundling zig's own static libc++, via new src/link/libcxx_shared.zig; hooks buildLibCxx in src/libs/libcxx.zig"
   symptom: ""
-  tested_by: "recipe/testing/test_libcxx_shared.py (recipe.yaml:417-434, osx only)"
+  tested_by: "recipe/testing/test_libcxx_shared.py (recipe.yaml:466-482, osx only)"
   justification: EXTERNAL-CONDITION
   verify: "conda's LLVM/clang are built against a shared libc++; without this patch zig would statically bundle its own while linking that shared-libc++ LLVM. Ablate with macho group; osx-64 + osx-arm64 exercise the probe."
   depends_on: "APPLY-TIME: depends on Lld.zig-macho-lld-support (NOTES.md 1.1)."
@@ -82,7 +81,7 @@
   selector: unconditional
   purpose: "skip COFF export-flags handling for Mach-O; treats macho like elf/wasm in the ofmt switch"
   symptom: ""
-  tested_by: "recipe.yaml:548-576 -fuse-ld=lld test, osx branch"
+  tested_by: "recipe.yaml:571-594 -fuse-ld=lld test, osx branch"
   justification: UNRECORDED
   verify: "ablate with macho group"
   depends_on: "COMPILE-TIME: needs Lld.zig-macho-lld-support's .macho ofmt tag (NOTES.md 1.2). Applies cleanly standalone; dry-run cannot see this."
@@ -94,7 +93,7 @@
   selector: unconditional
   purpose: "prevents LLD being AUTO-selected for macho (adds target.ofmt != .macho guard); does not force LLD nor suppress the self-hosted MachO linker"
   symptom: ""
-  tested_by: "recipe.yaml:548-576 -fuse-ld=lld test, osx branch"
+  tested_by: "recipe.yaml:571-594 -fuse-ld=lld test, osx branch"
   justification: UNRECORDED
   verify: "group's purpose is to make -fuse-ld=lld WORK on macOS when explicitly requested, not to force it; ablate with macho group"
   depends_on: ""
@@ -102,11 +101,23 @@
   ref: ""
   status: DEFENSIBLE
 
+- file: MachO.zig-dylib-dependents-no-desync.patch
+  selector: unconditional
+  purpose: "in src/link/MachO.zig parseDependentDylibs, stops (continue) when an unresolved dependent was skipped so the parallel dependents lists stay aligned; the failure then surfaces as 'unable to resolve dependency' instead of a panic"
+  symptom: "for loop over objects with non-equal lengths"
+  tested_by: ""
+  justification: OBSERVED-FAILURE
+  verify: "ablate on osx; upstream codeberg ziglang/zig#37641 fixed parseDependentDylibs. NOTES.md 1.14: the issue citation is UNVERIFIED (issue text does not mention re-exports)."
+  depends_on: ""
+  cost: ""
+  ref: "recipe/NOTES.md 1.14"
+  status: DEFENSIBLE
+
 - file: main.zig-fuse-ld-lld-cc-path.patch
   selector: unconditional
   purpose: "registers ld64.lld linker dispatch to llvm.LinkMachO, honors -fuse-ld=lld, forwards unrecognized linker args as -Wl,{s}. NAMING CAVEAT: contains no gcc/cc-path resolution logic despite the name (NOTES.md 1.2)."
   symptom: ""
-  tested_by: "recipe.yaml:548-576 -fuse-ld=lld test (4-way platform branching)"
+  tested_by: "recipe.yaml:571-594 -fuse-ld=lld test (4-way platform branching)"
   justification: UNRECORDED
   verify: "ablate with macho group"
   depends_on: "COMPILE-TIME: calls llvm.LinkMachO from Lld.zig-macho-lld-support's bindings (NOTES.md 1.2). Applies cleanly standalone; dry-run cannot see this."
@@ -126,11 +137,23 @@
   ref: ""
   status: UNDEFENDED
 
+- file: libcxx.zig-darwin-typeinfo-comparison.patch
+  selector: unconditional
+  purpose: "in src/libs/libcxx.zig addCxxArgs, on darwin targets appends -D_LIBCPP_TYPEINFO_COMPARISON_IMPLEMENTATION=2 so type_info compares by name instead of pointer"
+  symptom: "each image's static libc++abi has its own hidden typeinfo, so pointer compare breaks cross-dylib catch (patch comment)"
+  tested_by: "recipe/testing/test_libcxx_shared.py (cross-dylib exception checks, osx)"
+  justification: OBSERVED-FAILURE
+  verify: "ablate on osx; run the cross-dylib catch cases in test_libcxx_shared.py. ZIG_RECIPE_LLM_REFERENCE.md :1154 marks the mechanism INFERRED from libc++abi source."
+  depends_on: "APPLY-ORDER: the cflags.append(arena, ...) form tracks the upstream unmanaged ArrayList in addCxxArgs; shares src/libs/libcxx.zig with non_unix/Compilation.zig-msvc-no-libcxxabi.patch."
+  cost: ""
+  ref: ""
+  status: DEFENSIBLE
+
 - file: non_unix/mingw.zig-01-include-setjmp-s.patch
   selector: unconditional
   purpose: "vendors setjmp.S into the shared mingw32_x86_src array (both x86_64 and i386 symbols); fixes undefined __setjmp3/setjmp"
   symptom: "undefined symbol: __setjmp3 (x86-windows-gnu)"
-  tested_by: "recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:584-593, gated xc_w64): setjmp/_fpreset link probe across x86_64/i686/aarch64-w64-mingw32 targets"
+  tested_by: "recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:607-616, gated xc_w64 or (xc_warm64 and is_native)): setjmp/_fpreset link probe across x86_64/i686/aarch64-w64-mingw32 targets"
   justification: OBSERVED-FAILURE
   verify: "check if the zig snapshot's bundled setjmp.S / mingw.zig source-array membership still requires vendoring"
   depends_on: "APPLY-ORDER: must precede mingw-setjmp-no-crtimp.patch and mingw.zig-02-arm64-stubs.patch -- both touch the identical src/libs/mingw.zig hunk range (NOTES.md 1.3)."
@@ -142,7 +165,7 @@
   selector: unconditional
   purpose: "strips _CRTIMP from the _setjmp/_setjmp3 declarations in lib/libc/include/any-windows-any/setjmp.h so generate_mingw_import_libs() does not emit dllimport thunks for symbols setjmp.S already defines locally"
   symptom: "undefined symbol: _setjmp (x86_64-windows-gnu) / undefined symbol: __setjmp3 (x86-windows-gnu), even though setjmp.S defines them locally"
-  tested_by: "indirectly: recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:584-593) compiles+links a setjmp/_fpreset probe, which would need the dllimport thunk if _CRTIMP were left in place; no test asserts the header text itself"
+  tested_by: "indirectly: recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:607-616) compiles+links a setjmp/_fpreset probe, which would need the dllimport thunk if _CRTIMP were left in place; no test asserts the header text itself"
   justification: OBSERVED-FAILURE
   verify: "check if the bundled setjmp.h still declares _setjmp/_setjmp3 as _CRTIMP"
   depends_on: "APPLY-ORDER: sits between mingw.zig-01-include-setjmp-s.patch and mingw.zig-02-arm64-stubs.patch; NOTES.md 1.3 states its own position is not order-sensitive against either neighbor, but must follow -01 (which adds the setjmp.S this header edit is meaningless without)."
@@ -154,7 +177,7 @@
   selector: unconditional
   purpose: "adds new fpreset_arm.c no-op _fpreset stub (x87 is x86-only), avoiding an lld-link BRANCH26 thunk failure on aarch64"
   symptom: "unable to automatically import from _fpreset ... IMAGE_REL_ARM64_BRANCH26 (aarch64-windows-gnu)"
-  tested_by: "recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:584-593, gated xc_w64)"
+  tested_by: "recipe/testing/test_mingw_crt.py test_cross_target_link_probes (recipe.yaml:607-616, gated xc_w64 or (xc_warm64 and is_native))"
   justification: OBSERVED-FAILURE
   verify: "ablate on win_64 cross to win-arm64"
   depends_on: "APPLY-ORDER: must follow mingw.zig-01-include-setjmp-s.patch -- both touch the identical src/libs/mingw.zig hunk range 122,17 (NOTES.md 1.3; 2026-09-14 rename note)."
@@ -166,12 +189,36 @@
   selector: unconditional
   purpose: "in lib/std/posix.zig's dl_iterate_phdr, changes the single-image fallback's } else unreachable, arm to } else 0, -- 0 is a provable no-op wherever PT_PHDR is present"
   symptom: "Without the patch, the panic deadlocks in futex forever inside the stack-trace printer (test_dl_iterate_phdr.py docstring); a TIMEOUT on the experiment run is the expected failure signature"
-  tested_by: "recipe/testing/test_dl_iterate_phdr.py (recipe.yaml:483-504). Self-checks its premise: treats TIMEOUT on the PT_PHDR-flipped experiment run as FAIL, matching the documented deadlock mechanism."
+  tested_by: "recipe/testing/test_dl_iterate_phdr.py (recipe.yaml:506-528). Self-checks its premise: treats TIMEOUT on the PT_PHDR-flipped experiment run as FAIL, matching the documented deadlock mechanism."
   justification: OBSERVED-FAILURE
   verify: "confirmed unchanged across 149 snapshots -- identical expression at lines 818-821 in both 1884+841dd0eb8 and 2033+af24fd11a (NOTES.md 1.4)"
   depends_on: "Unlike the 0.16 track (gated to ppc64le only, the one lane there whose final link went through GNU ld/ld.bfd), this patch is deliberately UNCONDITIONAL on 0.17 -- NOTES.md 1.4. Not coupled to the ppc64le GCC-driver unit, which was removed from this tree entirely (Theme E)."
   cost: ""
   ref: "recipe/NOTES.md 1.4"
+  status: DEFENSIBLE
+
+- file: c.zig-fcntl64-glibc-2.28-gate.patch
+  selector: unconditional
+  purpose: "in lib/std/c.zig, gates private.fcntl64 on linux behind the file's existing versionCheck(2.28); hurd and android unchanged. Unconditional because lib/std ships to every host and cross builds to old glibc hit it too."
+  symptom: "undefined symbol: fcntl64 -- all 4 linux natives fail the zig self-link and the riscv64 libc-linking test fails (upstream 1d9bc07c selects fcntl64 for every gnu target; glibc has it only from 2.28)"
+  tested_by: "indirectly: the linux native zig self-link and the riscv64 libc-linking test; no dedicated test"
+  justification: EXTERNAL-CONDITION
+  verify: "recipe glibc floor is 2.17 (riscv64 2.27); retire if the floor reaches 2.28 or upstream gates fcntl64 by glibc version. Candidate for upstream."
+  depends_on: ""
+  cost: ""
+  ref: "recipe/NOTES.md 1.15"
+  status: DEFENSIBLE
+
+- file: Lld.zig-mingw-export-all-symbols.patch
+  selector: unconditional
+  purpose: "adds an explicit linker_export_all_symbols flag, set only by --export-all-symbols / -export-all-symbols (via -Wl or -Xlinker), threaded main.zig -> Compilation -> link options -> Lld.Coff; coffLink passes -export-all-symbols to lld-link for MinGW Exe and DLL. rdynamic mapping unchanged. Same shape as main 0.17.1 build 4."
+  symptom: "zig drops -Wl,--export-all-symbols on windows-gnu; EXEs did not export every global (needed by sbcl win-arm64)"
+  tested_by: "recipe/testing/test_mingw_export_all_symbols.py"
+  justification: OBSERVED-FAILURE
+  verify: "ablate on win-arm64 native; ZIG_RECIPE_LLM_REFERENCE.md Theme M: inert on win-64/win-32 msvc-ABI links, CI UNVERIFIED for the EXE case"
+  depends_on: ""
+  cost: ""
+  ref: ""
   status: DEFENSIBLE
 
 - file: linux/llvm.zig-triple-no-glibc-version.patch
@@ -228,7 +275,7 @@
   symptom: ""
   tested_by: ""
   justification: EXTERNAL-CONDITION
-  verify: "DROP-WHEN recorded in recipe.yaml:206 verbatim: 'Drop when conda-forge linux glibc floor reaches a version that no longer forces libunwind.' Reading check, no CI."
+  verify: "DROP-WHEN recorded in recipe/NOTES.md 1.5 (line 81) verbatim: 'Drop when the conda-forge linux glibc floor reaches a version that no longer forces libunwind.' Reading check, no CI."
   depends_on: ""
   cost: ""
   ref: "recipe/NOTES.md 1.5"
@@ -240,17 +287,17 @@
   symptom: ""
   tested_by: ""
   justification: EXTERNAL-CONDITION
-  verify: "DROP-WHEN recorded in recipe.yaml:208-209 verbatim: drop when conda-forge ppc64le glibc floor reaches 2.18 or higher. conda-forge's baseline minimum glibc IS 2.17 and is deliberately maintained; not a retire candidate today."
+  verify: "DROP-WHEN recorded in recipe/NOTES.md 1.6 (lines 86-87): drop when conda-forge ppc64le glibc floor reaches 2.18 or higher. conda-forge's baseline minimum glibc IS 2.17 and is deliberately maintained; not a retire candidate today."
   depends_on: ""
   cost: ""
   ref: "recipe/NOTES.md 1.6"
   status: DEFENSIBLE
 
 - file: Lld.zig-glibc-libs-honour-no-as-needed.patch
-  selector: ""
+  selector: unconditional
   purpose: "records libc -l names given under --no-as-needed (main.zig -> Compilation.libc_no_as_needed_libs) and brackets only those bundled glibc stubs with --no-as-needed/--as-needed; default stays --as-needed (#209)"
   symptom: "zig drops -lm from DT_NEEDED even when the caller explicitly requested --no-as-needed, breaking dlsym(sin) at runtime"
-  tested_by: "recipe/testing/test_dtneeded.py (recipe.yaml:460-481, gated linux): readelf -d must show NEEDED libm (asserted via re.search(r\"NEEDED\\b.*libm\", readelf.stdout))"
+  tested_by: "recipe/testing/test_dtneeded.py (recipe.yaml:483-505, gated linux): readelf -d must show NEEDED libm (asserted via re.search(r\"NEEDED\\b.*libm\", readelf.stdout))"
   justification: OBSERVED-FAILURE
   verify: "WHY recorded at NOTES.md 1.7"
   depends_on: ""
@@ -346,7 +393,7 @@
   selector: not-unix
   purpose: "suppresses LLD's automatic ucrt.lib injection to avoid duplicate symbols; as of PR #182 (2026-09-09) restores {s}ucrt.lib specifically when target.cpu.arch == .aarch64, since ARM64 MSVC custom-entry links need UCRT for libvcruntime's abort/calloc/free"
   symptom: ""
-  tested_by: "recipe/testing/test_aarch64_msvc_ucrt.py (recipe.yaml:811-819, gated is_native and xc_w64): hard-asserts ucrt.lib in the wrapper output for the aarch64 branch; link success and -ENTRY:MyEntry presence are report-only"
+  tested_by: "recipe/testing/test_aarch64_msvc_ucrt.py (recipe.yaml:1004-1017, gated is_native and (xc_w64 or xc_warm64)): hard-asserts ucrt.lib in the wrapper output for the aarch64 branch; link success and -ENTRY:MyEntry presence are report-only"
   justification: UNRECORDED
   verify: "ablate the non-aarch64 suppression on win-64; ablate the aarch64 restoration via test_aarch64_msvc_ucrt.py"
   depends_on: ""
@@ -402,6 +449,18 @@
   ref: "recipe/NOTES.md 1.12"
   status: DEFENSIBLE
 
+- file: non_unix/DepTokenizer.zig-rhs-leading-backslash-prereq.patch
+  selector: not-unix
+  purpose: "in lib/std/Build/Cache/DepTokenizer.zig, tokenizes a depfile prerequisite starting with a backslash plus a non-newline char (drive-less Windows root-relative path like \\bld\\x) as a prereq instead of failing with continuation_eol"
+  symptom: "drive-less absolute path rejected: InvalidDepFile/continuation_eol (test_zig_toolchain.py failure message)"
+  tested_by: "recipe/testing/test_zig_toolchain.py drive-less absolute path compile (Windows host only)"
+  justification: OBSERVED-FAILURE
+  verify: "Drop-when (patch header): upstream DepTokenizer accepts a leading backslash in a prerequisite. Upstream: not filed. ZIG_RECIPE_LLM_REFERENCE.md :1945 notes cross-target wrapper lanes do not see it (pin lag)."
+  depends_on: ""
+  cost: ""
+  ref: ""
+  status: DEFENSIBLE
+
 - file: non_unix/ucrtbase-export-atexit-alias.patch
   selector: not-unix
   purpose: "adds an atexit == _crt_atexit alias to api-ms-win-crt-runtime-l1-1-0.def.in, since ucrtbase.dll only exports _crt_atexit under that name"
@@ -438,6 +497,18 @@
   cost: ""
   ref: "ziglang/zig#5312"
   status: PROBE
+
+- file: Compilation.zig-macos-host-sdk-sysroot.patch
+  selector: osx
+  purpose: "in src/Compilation.zig create(), when link_libc is set, host and target are both macOS and no sysroot is set, uses darwin.getSdk (xcrun) as the linker sysroot; comp.sysroot is not forwarded to clang cc argv, so bundled libc headers stay"
+  symptom: "unable to resolve dependency /usr/lib/libc++abi.dylib (zig c++ -target <host>-macos linking the shared conda libc++, whose libc++.1.dylib re-exports it)"
+  tested_by: "recipe/testing/test_libcxx_shared.py <host>-macos-consumer-prefix-libcxx"
+  justification: OBSERVED-FAILURE
+  verify: "ablate on osx; run test_libcxx_shared.py. UNVERIFIED on CI (reference doc 2026-11-15); MEASURED green on PR 248 per reference doc :1140. Not upstreamable as-is: upstream keeps non-native builds hermetic."
+  depends_on: "APPLY-ORDER: applied LAST, generated on top of all osx patches; Lld.zig-glibc-libs-honour-no-as-needed also touches src/Compilation.zig. BEHAVIOURAL: serves Lld.zig-prefer-shared-libcxx (NOTES.md 1.13)."
+  cost: ""
+  ref: "recipe/NOTES.md 1.13"
+  status: DEFENSIBLE
 
 - file: "recipe/build.sh ppc64le -fplt flag block (NOT A PATCH)"
   selector: linux-ppc64le
