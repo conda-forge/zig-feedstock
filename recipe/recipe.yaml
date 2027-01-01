@@ -1109,6 +1109,28 @@ outputs:
             requirements:
               build:
                 - python >=3.10
+          # Patch list vs PATCH_MANIFEST.yaml drift guard; one lane is enough.
+          - script:
+              env:
+                CI: ${{ "yup, it's CI" if xc_unix_w64 else "" }}  # rattler-build#2781
+              content:
+                - if: is_native and xc_l64
+                  then:
+                    - python building/check_patch_manifest.py
+                  else:
+                    - echo "SKIP patch manifest guard (not native linux-64)"
+            files:
+              recipe:
+                - building/check_patch_manifest.py
+                - recipe.yaml
+                - PATCH_MANIFEST.yaml
+                - PATCH_MAINTENANCE.md
+                - NOTES.md
+                - patches/**
+            requirements:
+              build:
+                - python >=3.10
+                - pyyaml
 
   # ==========================================================================
   # METAPACKAGE: zig (native symlinks)
