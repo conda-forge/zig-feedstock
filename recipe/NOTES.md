@@ -206,10 +206,13 @@ Adds a `-Ddoctest-target` build option, forwarded to `tools/doctest.zig` as
 `--default-target`, used for doctests with no `// target=` so cross langref
 builds compile (and skip execution when not natively runnable) for the
 requested target. Langref-only. Full langref (SKIP_LANGREF=0, recipe.yaml:362,
-recipe/build.sh:466-495) is the only path that passes `-Ddoctest-target`. The
+recipe/build.sh:466-495) is the only langref-time path that passes
+`-Ddoctest-target` (the compiler build also passes it, build.sh:125 and
+building/build_native.sh:142). The
 langref smoke subset (SKIP_LONG_TEST=0, recipe.yaml:40-41, :365) compiles doctest
 at recipe/building/_langref.sh:63 but passes `--default-target` directly, so it
-does not exercise this option. Both are off by default, so `-Ddoctest-target`
+does not exercise this option; it also requires linux, a testable config and a
+runnable stage3. Both are off by default, so `-Ddoctest-target`
 at langref time is UNVERIFIED. Upstream doctest.zig forwards `target_str` on
 one further zig test path that this fallback does not cover. Regenerated on
 upstream churn; payload unchanged. Why cross langref needs it: UNRECORDED.
